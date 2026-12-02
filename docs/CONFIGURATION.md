@@ -265,8 +265,9 @@ tier 1 action a reason. Three outcomes:
 | No person reachable — not advertised, client errors, or no answer within two minutes | The warning text comes back and the existing two-call handshake applies, unchanged |
 
 🔑 **Elicitation is an addition, never a precondition.** The third row is the
-pre-existing behaviour, and it is what every unattended agent gets. Nothing in
-this path can block on a human who is not there: the request carries a
+pre-existing behaviour, and it is what a client with nobody reading gets —
+scripted, scheduled, or relaying through a gateway. Nothing in this path can
+block on a human who is not there: the request carries a
 **two-minute timeout**, because a gateway can advertise elicitation on behalf
 of a session nobody is watching, and a hung destructive call is worse than a
 refused one — the caller cannot tell it apart from a slow one.

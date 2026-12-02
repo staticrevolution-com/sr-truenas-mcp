@@ -133,44 +133,52 @@ binary build, CI — falls out of those three decisions.
 
 ## Who this is built for
 
-**Agent-first.** The primary operator this server expects is an AI agent,
-not a person at a keyboard — including an agent running unattended behind
-an MCP gateway, where nobody is available to click an approval. Three
-design choices follow from that and would be different in a
-human-first server:
+**A TrueNAS administrator, working through an AI client.** This is an MCP
+server: the operator is a person who already runs a TrueNAS and who wants
+to drive it by asking — in Claude, in another MCP client, or through an MCP
+gateway that several clients share. The agent is the interface, not the
+customer.
 
-- **Tier 0 actions are not registered at all.** Where a human-first
-  design can afford to show a dangerous action and rely on a person
-  refusing it, an unattended agent has nobody to refuse. The eight tier 0
-  actions are therefore removed from discovery rather than guarded — the
-  answer for them is "do this somewhere else", not "be more careful".
+That matters for what follows, because "unattended" is a **calling
+pattern**, not this product and not its buyer. Some calls arrive with the
+admin reading every line; some arrive from a scripted or scheduled client
+with nobody watching; the same server has to be correct in both cases. So
+the design target is not "built for robots" — it is that **no safety
+property here depends on which of those is true**, and three choices follow
+that would be different in a server that assumed a person is always
+present:
+
+- **Tier 0 actions are not registered at all.** A design that assumes a
+  human is watching can afford to show a dangerous action and rely on
+  someone refusing it. These eight are removed from discovery instead,
+  because the answer for them is "do this somewhere else", not "be more
+  careful" — and that holds whether or not anyone is reading.
 - **The confirmation handshake needs no interactive client.** Tier 1 and
   tier 2 gates are satisfied by arguments on a second call, so they work
-  identically for a scripted agent, a chat client, and a gateway relaying
-  on behalf of a token. Nothing in the gate blocks waiting for a human who
-  will never arrive. For the four widest-blast-radius actions the warning
+  identically for a chat client, a scripted one, and a gateway relaying on
+  behalf of a token. Nothing in the gate blocks waiting for a person who
+  may not be there. For the four widest-blast-radius actions the warning
   also carries the live state it was issued against and a `confirm_token`
-  bound to it, so an approval that travelled through a human — and took
-  minutes doing it — can be checked against the state it was actually
-  given for. And where the client *can* reach a person, the server asks
-  them directly through MCP elicitation rather than hoping the warning was
-  relayed — see
+  bound to it, so an approval that went past a human — and took minutes
+  doing it — can be checked against the state it was actually given for.
+  And where the client *can* reach a person, the server asks them directly
+  through MCP elicitation rather than hoping the warning was relayed — see
   [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md#human-approval-elicitation).
 - **Authorization is expected to live outside this server.** There is no
-  per-caller policy engine here, deliberately — a tier is a property of
-  the action, not of who asked. Narrowing *which* agent may run *what*
-  belongs to the gateway's per-token RBAC, whose default-deny grants can
-  fence a single dispatcher action by argument. Where a whole deployment
-  should hold no write surface at all, [`--read-only`](#read-only-mode)
-  removes it at startup.
+  per-caller policy engine here, deliberately — a tier is a property of the
+  action, not of who asked. Narrowing *which* client may run *what* belongs
+  to a gateway's per-token RBAC, whose default-deny grants can fence a
+  single dispatcher action by argument. Where a whole deployment should hold
+  no write surface at all, [`--read-only`](#read-only-mode) removes it at
+  startup.
 
-**Human co-use is not a separate mode; it is how tier 1 is handled
-honestly.** An agent acting within its tiers needs no human. An agent
-reaching a tier 1 action is asking for a decision somebody should own, and
-the server's job is to make that decision presentable — a named action,
-its real parameters, the live state it was approved against — whether the
-approver is reached through MCP elicitation, a gateway's approval channel,
-or a chat transcript a person is reading.
+**A human in the loop is the normal case, and tier 1 is where the server
+says so.** An action inside the caller's tiers needs nobody. An action at
+tier 1 is asking for a decision somebody should own, and this server's job
+is to make that decision presentable — a named action, its real parameters,
+and the live state it was approved against — whether the approver is
+reached through MCP elicitation, a gateway's approval channel, or a chat
+transcript the admin is reading.
 
 ---
 
