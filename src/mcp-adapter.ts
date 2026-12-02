@@ -14,6 +14,12 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
 import type { ToolRegistry } from "./registry.js";
+import {
+  ELICITATION_TIMEOUT_MS,
+  type ApprovalOutcome,
+  type ApprovalRequest,
+  type Approver,
+} from "./approval.js";
 
 /**
  * MCP ToolAnnotations on the single `truenas` tool. Per spec these are
@@ -113,6 +119,99 @@ const TRUENAS_TOOL_SCHEMA = {
       "Optional: the confirm_token printed in this action's warning. It binds the approval to the state the warning showed, so if the system moved on in between, the result says what changed. Omitting it never prevents execution.",
     ),
 };
+
+/**
+ * An `Approver` backed by the MCP `elicitation/create` request.
+ *
+ * Lives here because this file is the only runtime importer of SDK symbols,
+ * and asking a client for input is unavoidably an SDK operation.
+ *
+ * ⚠ **Capability check mirrors the SDK's own.** `elicitInput` throws unless the
+ * client advertised `elicitation.form` specifically — a client advertising the
+ * older bare `elicitation: {}` does NOT satisfy it. Rather than guess which
+ * spec revision a client speaks, the check here is the same one the SDK makes,
+ * and any throw falls through to the handshake anyway. So a client that
+ * advertises something this code did not anticipate degrades instead of
+ * failing.
+ */
+export function makeElicitationApprover(server: McpServer): Approver {
+  return {
+    canElicit(): boolean {
+      try {
+        const caps = server.server.getClientCapabilities();
+        return Boolean((caps?.elicitation as { form?: unknown } | undefined)?.form);
+      } catch {
+        // Before `initialize` completes there are no capabilities to read.
+        return false;
+      }
+    },
+
+    async request(req: ApprovalRequest): Promise<ApprovalOutcome> {
+      const properties: Record<string, unknown> = {
+        approve: {
+          type: "boolean",
+          title: `Approve ${req.action}?`,
+          description:
+            "Yes runs the operation exactly as described above. No refuses it, and the refusal is reported back as your decision.",
+        },
+      };
+      const required = ["approve"];
+      if (req.requireReason) {
+        properties.reason = {
+          type: "string",
+          title: "Reason",
+          description:
+            "Why this operation is needed. Recorded with the approval; this is a tier 1 action, which requires one.",
+        };
+        required.push("reason");
+      }
+
+      let result;
+      try {
+        result = await server.server.elicitInput(
+          {
+            mode: "form",
+            message: req.message,
+            requestedSchema: { type: "object", properties, required } as never,
+          },
+          { timeout: ELICITATION_TIMEOUT_MS },
+        );
+      } catch (err) {
+        // Includes the timeout, a client that advertised a capability it does
+        // not have, and a transport that went away. All of them mean "no
+        // person was reachable", which is not a refusal.
+        return {
+          kind: "unavailable",
+          detail: err instanceof Error ? err.message : String(err),
+        };
+      }
+
+      if (result.action === "accept") {
+        const content = (result.content ?? {}) as Record<string, unknown>;
+        if (content.approve === true) {
+          const reason = typeof content.reason === "string" ? content.reason : undefined;
+          return { kind: "approved", reason };
+        }
+        // Submitted the form with approve: false — an explicit no, not an
+        // absence of an answer.
+        return { kind: "declined", detail: "The approval form was submitted with approve: false." };
+      }
+
+      if (result.action === "decline") {
+        return { kind: "declined", detail: "The client reported that the user declined the request." };
+      }
+
+      // "cancel" is the user dismissing the prompt without answering. Treated
+      // as declined rather than unavailable: a person saw it and chose not to
+      // approve, and falling back to the handshake would let the caller
+      // approve on their behalf moments later.
+      return {
+        kind: "declined",
+        detail: "The approval prompt was cancelled without an answer.",
+      };
+    },
+  };
+}
 
 export interface McpServerInit {
   /** Server name. Surfaces in MCP `initialize` response. */
@@ -271,6 +370,14 @@ export function createMcpServer(init: McpServerInit): McpServer {
   const description = readOnly
     ? `${TRUENAS_TOOL_DESCRIPTION}\n\nREAD-ONLY MODE: this server was started read-only. Every state-changing action (tiers 1 and 2) was withheld at startup and is not callable through this process — only non-destructive actions are registered. Nothing a caller supplies changes that.`
     : TRUENAS_TOOL_DESCRIPTION;
+
+  // Attached after construction because the approver needs the server, and the
+  // registry is built before it (it needs the TrueNAS client, which the server
+  // knows nothing about). The registry treats an absent approver as "no human
+  // reachable", so a registry built without ever being given one — every unit
+  // test, and any embedding that skips createMcpServer — behaves exactly as it
+  // did before elicitation existed.
+  init.registry.setApprover(makeElicitationApprover(server));
 
   server.tool(
     "truenas",

@@ -72,6 +72,8 @@ src/
 ├── validation.ts     validateTrueNASPath, validateDatasetName
 ├── consumers.ts      Live in-use probes: what depends on a dataset,
 │                     a pool or a disk, asked of the system itself
+├── approval.ts       Human approval: the Approver shape, the timeout,
+│                     the decline/unavailable distinction. SDK-free
 ├── confirmation.ts   State-bound approval tokens — issue, verify,
 │                     describe a drift. Knows nothing about TrueNAS
 ├── fingerprints.ts   Which live TrueNAS facts an approval binds to.
@@ -342,6 +344,50 @@ registered set on every CI run. Drift is caught immediately.
 
 The 32 in-handler `confirm` checks that survived from upstream remain
 as defense in depth; they are not the primary gate.
+
+### Why the server asks a person when it can, and never waits for one
+
+The handshake's unexamined assumption, now stated: the design trusts that the
+warning text reaches a human before `confirm: true` comes back. For an
+unattended agent that is the only option available. For a client with a user in
+front of it, MCP has a channel built for the job, and not using it meant the
+most careful part of the safety story was the part this server had no control
+over.
+
+An unconfirmed tier 1/2 call now takes one of three exits:
+
+1. a person is reachable and approves → execute, and record on the result that
+   the approval came from a prompt rather than an argument;
+2. a person is reachable and declines → **DECLINED**, with wording that tells
+   the caller not to re-send it with `confirm: true`;
+3. no person is reachable → the warning text, and the existing two-call
+   handshake, byte for byte as before.
+
+🔑 **Exit 3 is the pre-existing behaviour, and it is the one that makes this
+safe to add to an agent-first server.** A client that cannot elicit, one that
+claims it can and errors, and one that never answers all arrive there. The
+elicitation carries a **two-minute timeout** for the case that matters: a
+gateway can advertise the capability for a session nobody is watching, so an
+unbounded wait would convert a tool call into a hang — and a hung destructive
+call is worse than a refused one, because the caller cannot distinguish it from
+a slow one.
+
+Three details that are easy to get wrong:
+
+- **The prompt and the fallback are the same string**, built once by
+  `buildWarning()`. Two renderings would drift, and the one a human reads is
+  the one that matters.
+- **A cancelled prompt counts as declined, not as unavailable.** Falling back to
+  the handshake there would let the caller approve on the person's behalf
+  moments after they chose not to.
+- **An already-confirmed call never prompts.** An agent supplying `confirm` has
+  been through whatever approval its operator requires; asking a second person
+  would be a new gate rather than a fallback.
+
+An elicited approval needs no `confirm_token`: the state was read inside the
+same call and shown to the person who approved it, so there is no second round
+trip for drift to happen in. The result therefore does **not** carry the
+"approval was not state-bound" note, which would be false.
 
 ### Why an approval is bound to the state it was given against
 

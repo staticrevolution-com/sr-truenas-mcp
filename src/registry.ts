@@ -18,8 +18,10 @@ import {
   tokenInstructions,
   UNBOUND_APPROVAL_NOTE,
   verifyConfirmToken,
+  type FingerprintState,
   type StateBinder,
 } from "./confirmation.js";
+import { declinedText, elicitedApprovalNote, type Approver } from "./approval.js";
 
 /**
  * Filter an MCP tool result before returning it to the client.
@@ -150,6 +152,12 @@ export interface ToolRegistryOptions {
    * `safety.ts` being pure data and this being pure enforcement.
    */
   stateBinder?: StateBinder;
+  /**
+   * Asks a person for approval when the client can reach one. Normally
+   * attached by `createMcpServer` via `setApprover`; accepted here so a test
+   * can supply a fake.
+   */
+  approver?: Approver;
 }
 
 export class ToolRegistry {
@@ -193,9 +201,29 @@ export class ToolRegistry {
   /** See `ToolRegistryOptions.stateBinder`. */
   private readonly stateBinder?: StateBinder;
 
+  /**
+   * Asks a person, when one is reachable. Absent in every unit test and in any
+   * embedding that does not build an MCP server, and absence means "no human",
+   * which is the pre-elicitation behaviour exactly.
+   */
+  private approver?: Approver;
+
   constructor(options: ToolRegistryOptions = {}) {
     this.readOnly = options.readOnly === true;
     this.stateBinder = options.stateBinder;
+    this.approver = options.approver;
+  }
+
+  /**
+   * Attach the approver after construction.
+   *
+   * Needed because the approver requires the MCP server and the registry is
+   * built before it — the registry needs the TrueNAS client, which the server
+   * knows nothing about. A setter rather than a rebuild so there is exactly one
+   * registry and one tier map in the process.
+   */
+  setApprover(approver: Approver): void {
+    this.approver = approver;
   }
 
   /**
@@ -420,6 +448,44 @@ export class ToolRegistry {
     return lines.join("\n").trimEnd();
   }
 
+  /**
+   * The warning text for an unconfirmed destructive action.
+   *
+   * 🔑 Extracted so that the text put in front of a person and the text
+   * returned to a caller are **the same string**, not two renderings that can
+   * drift. The thing a human approves must be the thing the handshake would
+   * have described.
+   */
+  private buildWarning(
+    tool: CapturedTool,
+    action: string,
+    params: Record<string, unknown>,
+    state: FingerprintState | undefined,
+    requireReason: boolean,
+  ): string {
+    const paramSummary = Object.entries(params)
+      .filter(([k]) => k !== "confirm" && k !== "reason" && k !== "confirm_token")
+      .map(([k, v]) => `  ${k}: ${JSON.stringify(v)}`)
+      .join("\n");
+
+    return [
+      requireReason ? `⚠ HIGH-RISK OPERATION: ${action}` : `⚠ DESTRUCTIVE OPERATION: ${action}`,
+      "",
+      tool.description,
+      "",
+      `Parameters:\n${paramSummary || "  (none)"}`,
+      "",
+      ...(state ? [...state.summary, ""] : []),
+      requireReason
+        ? `This is a tier 1 action — it may be irreversible or have high blast radius.`
+        : `This action modifies system state and may not be easily reversible.`,
+      `To proceed, the user must explicitly approve. Then call again with:`,
+      `  confirm: true`,
+      ...(requireReason ? [`  reason: "explanation of why this operation is needed"`] : []),
+      ...(state ? ["", ...tokenInstructions(issueConfirmToken(action, params, state))] : []),
+    ].join("\n");
+  }
+
   /** Execute an action with safety tier enforcement and parameter validation */
   async execute(
     category: string,
@@ -470,74 +536,67 @@ export class ToolRegistry {
       };
     }
 
-    // Safety tier enforcement — return detailed warnings for unconfirmed destructive actions
-    if (tool.tier === SafetyTier.ConfirmWithReason) {
+    // ── Safety tier enforcement ────────────────────────────────────────────
+    //
+    // An unconfirmed tier 1/2 call takes one of three exits:
+    //   1. a person is reachable and approves  → fall through and execute
+    //   2. a person is reachable and declines  → DECLINED, and do not retry
+    //   3. no person is reachable             → the warning text, exactly as
+    //      before, for the caller to approve by argument on a second call
+    //
+    // Exit 3 is the pre-existing behaviour and is what every unattended agent
+    // gets, because `this.approver` is absent or reports no capability. Nothing
+    // here can block on a human who is not there: see ELICITATION_TIMEOUT_MS.
+    let elicitedNote: string[] = [];
+    const needsConfirm =
+      tool.tier === SafetyTier.ConfirmWithReason || tool.tier === SafetyTier.Confirm;
+
+    if (needsConfirm && params.confirm !== true) {
+      const requireReason = tool.tier === SafetyTier.ConfirmWithReason;
+      const state = await this.readState(action, params);
+      const warning = this.buildWarning(tool, action, params, state, requireReason);
+
+      if (this.approver?.canElicit()) {
+        const outcome = await this.approver.request({ action, message: warning, requireReason });
+
+        if (outcome.kind === "approved") {
+          // Treated as confirmation. The state the person saw was read a
+          // moment ago in this same call, so this approval is bound to it by
+          // construction — there is no second round trip for drift to happen
+          // in, which is why no token is involved on this path.
+          params = { ...params, confirm: true };
+          if (requireReason) {
+            const given = outcome.reason?.trim();
+            // A tier 1 action requires a reason and the form required one, but
+            // a client is free to return content that does not match. Rather
+            // than fail the approval a person just gave, record what happened.
+            params.reason =
+              given && given.length > 0 ? given : "approved interactively; no reason supplied";
+          }
+          elicitedNote = elicitedApprovalNote(action, outcome.reason?.trim() || undefined);
+        } else if (outcome.kind === "declined") {
+          return { content: [{ type: "text", text: declinedText(action, outcome.detail) }] };
+        }
+        // "unavailable" falls through to the warning below — not a refusal.
+      }
+
       if (params.confirm !== true) {
-        const paramSummary = Object.entries(params)
-          .filter(([k]) => k !== "confirm" && k !== "reason")
-          .map(([k, v]) => `  ${k}: ${JSON.stringify(v)}`)
-          .join("\n");
-        const state = await this.readState(action, params);
-        return {
-          content: [{
-            type: "text",
-            text: [
-              `⚠ HIGH-RISK OPERATION: ${action}`,
-              "",
-              tool.description,
-              "",
-              `Parameters:\n${paramSummary || "  (none)"}`,
-              "",
-              ...(state ? [...state.summary, ""] : []),
-              `This is a tier 1 action — it may be irreversible or have high blast radius.`,
-              `To proceed, the user must explicitly approve. Then call again with:`,
-              `  confirm: true`,
-              `  reason: "explanation of why this operation is needed"`,
-              ...(state
-                ? ["", ...tokenInstructions(issueConfirmToken(action, params, state))]
-                : []),
-            ].join("\n"),
-          }],
-        };
+        return { content: [{ type: "text", text: warning }] };
       }
-      if (typeof params.reason !== "string" || params.reason.trim().length === 0) {
-        return {
-          content: [{
-            type: "text",
-            text: `⚠ REASON REQUIRED: ${action}\n\n` +
-              `This tier 1 action requires a reason explaining why it is being performed.\n` +
-              `Call again with reason: "your explanation"`,
-          }],
-        };
-      }
-    } else if (tool.tier === SafetyTier.Confirm) {
-      if (params.confirm !== true) {
-        const paramSummary = Object.entries(params)
-          .filter(([k]) => k !== "confirm")
-          .map(([k, v]) => `  ${k}: ${JSON.stringify(v)}`)
-          .join("\n");
-        const state = await this.readState(action, params);
-        return {
-          content: [{
-            type: "text",
-            text: [
-              `⚠ DESTRUCTIVE OPERATION: ${action}`,
-              "",
-              tool.description,
-              "",
-              `Parameters:\n${paramSummary || "  (none)"}`,
-              "",
-              ...(state ? [...state.summary, ""] : []),
-              `This action modifies system state and may not be easily reversible.`,
-              `To proceed, the user must explicitly approve. Then call again with:`,
-              `  confirm: true`,
-              ...(state
-                ? ["", ...tokenInstructions(issueConfirmToken(action, params, state))]
-                : []),
-            ].join("\n"),
-          }],
-        };
-      }
+    }
+
+    if (
+      tool.tier === SafetyTier.ConfirmWithReason &&
+      (typeof params.reason !== "string" || params.reason.trim().length === 0)
+    ) {
+      return {
+        content: [{
+          type: "text",
+          text: `⚠ REASON REQUIRED: ${action}\n\n` +
+            `This tier 1 action requires a reason explaining why it is being performed.\n` +
+            `Call again with reason: "your explanation"`,
+        }],
+      };
     }
 
     // ── The approval is now in hand. Was it given against THIS state? ──────
@@ -575,10 +634,15 @@ export class ToolRegistry {
           }
           verdictNote = lines;
         }
-      } else {
+      } else if (elicitedNote.length === 0) {
         // The action HAS a hook, so a token was offered in the warning and was
         // not used. Stated rather than silent: an unbound approval and a bound
         // one must not look the same in a transcript.
+        //
+        // ⚠ Not said for an interactively approved call. There the state was
+        // read inside this same call and shown to the person who approved it,
+        // so the approval IS bound — by construction rather than by token —
+        // and calling it unbound would be false.
         verdictNote = [UNBOUND_APPROVAL_NOTE];
       }
     }
@@ -637,11 +701,11 @@ export class ToolRegistry {
         return { error: `Validation failed for "${action}": ${issues}.${hint}` };
       }
       const handlerResult = await tool.handler(result.data as Record<string, unknown>);
-      return annotate(filterToolResult(handlerResult), verdictNote);
+      return annotate(filterToolResult(handlerResult), [...elicitedNote, ...verdictNote]);
     }
 
     const handlerResult = await tool.handler(handlerParams);
-    return annotate(filterToolResult(handlerResult), verdictNote);
+    return annotate(filterToolResult(handlerResult), [...elicitedNote, ...verdictNote]);
   }
 }
 
