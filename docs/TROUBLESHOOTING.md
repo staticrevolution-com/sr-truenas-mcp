@@ -46,8 +46,9 @@ terminates TLS with a real cert.
 
 The TLS handshake failed before the WebSocket upgrade. Common causes:
 
-- **TLS version mismatch.** TrueNAS SCALE 25.10+ enforces TLS 1.2+.
-  Older Node.js versions or middleboxes that downgrade may fail here.
+- **TLS version mismatch.** Current TrueNAS SCALE releases enforce
+  TLS 1.2+. Older Node.js versions or middleboxes that downgrade may
+  fail here.
 - **Proxy / VPN interference.** Some corporate proxies inspect TLS
   traffic and break WebSocket upgrades. Bypass the proxy or terminate
   the upgrade outside the proxy.

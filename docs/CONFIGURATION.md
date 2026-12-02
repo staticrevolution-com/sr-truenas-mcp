@@ -197,7 +197,9 @@ When you rotate the TrueNAS API key:
    UI (`My API Keys` → `Delete`).
 
 Keys do not have an expiration mechanism in the TrueNAS UI as of
-SCALE 25.10 / 26.0 / 27.0 — rotation is operator-driven.
+SCALE 26.0 / 27.0 — rotation is operator-driven. (Those are the two
+releases this project has been run against; see
+[Tested versions](../README.md#tested-versions).)
 
 ## Troubleshooting
 

@@ -131,6 +131,40 @@ binary build, CI — falls out of those three decisions.
 
 ---
 
+## Who this is built for
+
+**Agent-first.** The primary operator this server expects is an AI agent,
+not a person at a keyboard — including an agent running unattended behind
+an MCP gateway, where nobody is available to click an approval. Three
+design choices follow from that and would be different in a
+human-first server:
+
+- **Tier 0 actions are not registered at all.** Where a human-first
+  design can afford to show a dangerous action and rely on a person
+  refusing it, an unattended agent has nobody to refuse. The eight tier 0
+  actions are therefore removed from discovery rather than guarded — the
+  answer for them is "do this somewhere else", not "be more careful".
+- **The confirmation handshake needs no interactive client.** Tier 1 and
+  tier 2 gates are satisfied by arguments on a second call, so they work
+  identically for a scripted agent, a chat client, and a gateway relaying
+  on behalf of a token. Nothing in the gate blocks waiting for a human who
+  will never arrive.
+- **Authorization is expected to live outside this server.** There is no
+  per-caller policy engine here, deliberately — a tier is a property of
+  the action, not of who asked. Narrowing *which* agent may run *what*
+  belongs to the gateway's per-token RBAC, whose default-deny grants can
+  fence a single dispatcher action by argument.
+
+**Human co-use is not a separate mode; it is how tier 1 is handled
+honestly.** An agent acting within its tiers needs no human. An agent
+reaching a tier 1 action is asking for a decision somebody should own, and
+the server's job is to make that decision presentable — a named action,
+its real parameters, the live state it was approved against — whether the
+approver is reached through MCP elicitation, a gateway's approval channel,
+or a chat transcript a person is reading.
+
+---
+
 ## Quick install
 
 The fastest path:
@@ -171,6 +205,23 @@ Three required environment variables:
 Optional: `TRUENAS_LOG_LEVEL`, `TRUENAS_KEEPALIVE_INTERVAL_MS`,
 `TRUENAS_SKIP_PREFLIGHT`. Full reference at
 [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
+
+### Tested versions
+
+Tested against **TrueNAS SCALE 26.0 and 27.0, on one system** — 26.0.0-BETA.1
+and 27.0.0-RC.1, the same host in both cases. Every other release is
+**untested**: there is no compatibility matrix, no multi-host test pass, and
+no CI leg that touches a real TrueNAS (the suite is mocked end to end).
+
+That is a statement about what has been *run*, not a statement that other
+releases fail. The middleware API is stable across majors — one method was
+removed between the oldest release surveyed and 27.0 — so an untested
+release will very likely work. It has simply not been checked here, and a
+version-support range this project cannot verify is not one it will claim.
+
+`system_version` (category `system`) reports what the target system is
+actually running; the TrueNAS major matters, because API behaviour differs
+across them.
 
 ---
 
@@ -386,7 +437,7 @@ Short version (full detail in [`COMPARISON.md`](COMPARISON.md)):
 | **ZFS dataset ops** | Full CRUD + snapshots | Full CRUD + snapshots | `create_dataset` and `query_datasets` only |
 | **Safety model** | 4-tier, centralized | Per-handler `confirm` | Dry-run preview |
 | **Response filtering** | Centralized 3-layer | None | Per-handler hand-crafted masking |
-| **Tests / CI** | Vitest, **26 test files** / yes | 0 / no | 27 / yes |
+| **Tests / CI** | Vitest, **27 test files** / yes | 0 / no | 27 / yes |
 | **License** | PolyForm-NC 1.0.0 | MIT | GPL-3.0 |
 | **Status** | v1.6.1 | Single-shot publication (2 commits) | "Research Preview" |
 
@@ -520,7 +571,7 @@ architectural patterns that satisfy those requirements (the four-tier
 classification, registry-layer enforcement, post-call layered response
 filter) were developed collaboratively with AI tooling (Claude Code).
 Code was reviewed at the architectural and behavioral level rather
-than line-by-line; the test suite (**26 test files**), the
+than line-by-line; the test suite (**27 test files**), the
 fail-closed registration gate, and the doc-sync CI gate exist partly
 to compensate for that review model. Architectural and behavioral
 correctness has been verified; mechanical line-level review of every
