@@ -3,7 +3,7 @@ import { z } from "zod";
 import { TrueNASClient } from "../client.js";
 import { validateTrueNASPath } from "../validation.js";
 import { parseEpochSeconds, shapeReportingResult } from "../reporting.js";
-import { awaitJobResult, describeAsyncJob } from "../job-utils.js";
+import { ASYNC_JOB_HINT, awaitJobResult, describeAsyncJob } from "../job-utils.js";
 import { DEFAULT_DOWNLOAD_BYTES, MAX_TRANSFER_BYTES } from "../file-transfer.js";
 import { LISTDIR_MAX_LIMIT, SPARSE_FILE_NOTE, measureDiskUsage } from "../disk-usage.js";
 
@@ -582,7 +582,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "directory_services_cache_refresh",
-    "Refresh the directory services cache. Forces re-read of users and groups from the directory server.",
+    "Refresh the directory services cache. Forces re-read of users and groups from the directory server. " + ASYNC_JOB_HINT,
     {},
     async () => {
       const result = describeAsyncJob(await client.call("directoryservices.cache_refresh"));
