@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { TrueNASClient } from "../client.js";
 import { validateHomeDirectory, validateTrueNASPath } from "../validation.js";
-import { describeAsyncJob } from "../job-utils.js";
+import { ASYNC_JOB_HINT, describeAsyncJob } from "../job-utils.js";
 
 export function register(server: McpServer, client: TrueNASClient): void {
   // ---------------------------------------------------------------------------
@@ -641,7 +641,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "disk_wipe",
-    "Wipe a disk, destroying all data on it. This is a DESTRUCTIVE operation — the 'confirm' parameter must be set to true to proceed. Returns a job ID that can be monitored.",
+    "Wipe a disk, destroying all data on it. This is a DESTRUCTIVE operation — the 'confirm' parameter must be set to true to proceed. " + ASYNC_JOB_HINT,
     {
       id: z.string().describe("Disk identifier, e.g. 'sda'"),
       dev_name: z.string().describe("Device name to wipe, e.g. 'sda'"),

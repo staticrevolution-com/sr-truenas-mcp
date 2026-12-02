@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { TrueNASClient } from "../client.js";
-import { awaitJobResult, describeAsyncJob } from "../job-utils.js";
+import { ASYNC_JOB_HINT, awaitJobResult, describeAsyncJob } from "../job-utils.js";
 
 /**
  * Normalize a VM `cpu_mode` to the hyphenated form the TrueNAS middleware
@@ -189,7 +189,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "vm_stop",
-    "Stop a running virtual machine by its ID. Optionally force-stop (power off) instead of graceful shutdown.",
+    "Stop a running virtual machine by its ID. Optionally force-stop (power off) instead of graceful shutdown. " + ASYNC_JOB_HINT,
     {
       id: z.number().describe("Numeric ID of the VM to stop"),
       force: z.boolean().optional().default(false).describe("Force stop (power off) instead of graceful shutdown"),
@@ -399,7 +399,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "app_create",
-    "Install a new app from the catalog. Provide the app_name (desired installation name), catalog_app (app from catalog), and optionally train, version, and configuration values.",
+    "Install a new app from the catalog. Provide the app_name (desired installation name), catalog_app (app from catalog), and optionally train, version, and configuration values. " + ASYNC_JOB_HINT,
     {
       app_name: z.string().describe("Name for the installed app instance"),
       catalog_app: z.string().describe("Name of the app in the catalog"),
@@ -422,7 +422,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "app_update",
-    "Update an installed app's configuration values.",
+    "Update an installed app's configuration values. " + ASYNC_JOB_HINT,
     {
       id: z.string().describe("App ID (name) of the installed app"),
       values: z.record(z.string(), z.unknown()).describe("Updated configuration values"),
@@ -477,7 +477,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "app_redeploy",
-    "Redeploy an app, recreating its containers with the current configuration.",
+    "Redeploy an app, recreating its containers with the current configuration. " + ASYNC_JOB_HINT,
     {
       id: z.string().describe("App ID (name) of the app to redeploy"),
     },
@@ -489,7 +489,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "app_upgrade",
-    "Upgrade an app to a newer version.",
+    "Upgrade an app to a newer version. " + ASYNC_JOB_HINT,
     {
       id: z.string().describe("App ID (name) of the app to upgrade"),
       app_version: z.string().optional().describe("Target version to upgrade to (latest if omitted)"),
@@ -504,7 +504,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "app_rollback",
-    "Rollback an app to a previous version. This is a DESTRUCTIVE operation. The 'confirm' parameter must be true to proceed.",
+    "Rollback an app to a previous version. This is a DESTRUCTIVE operation. The 'confirm' parameter must be true to proceed. " + ASYNC_JOB_HINT,
     {
       id: z.string().describe("App ID (name) of the app to rollback"),
       app_version: z.string().describe("Version to rollback to"),
@@ -553,7 +553,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "app_pull_images",
-    "Pull the latest Docker images for a specific app.",
+    "Pull the latest Docker images for a specific app. " + ASYNC_JOB_HINT,
     {
       app_name: z.string().describe("Name of the app to pull images for"),
     },
@@ -579,7 +579,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "docker_config_update",
-    "Update Docker/container runtime configuration. All fields are optional — only provide what you want to change.",
+    "Update Docker/container runtime configuration. All fields are optional — only provide what you want to change. " + ASYNC_JOB_HINT,
     {
       pool: z.string().optional().describe("Storage pool to use for Docker"),
       enable_image_updates: z.boolean().optional().describe("Whether to automatically check for image updates"),

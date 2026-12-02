@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { TrueNASClient } from "../client.js";
-import { awaitJobResult, describeAsyncJob } from "../job-utils.js";
+import { ASYNC_JOB_HINT, awaitJobResult, describeAsyncJob } from "../job-utils.js";
 
 export function register(server: McpServer, client: TrueNASClient): void {
   // ---------------------------------------------------------------------------
@@ -369,7 +369,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "update_download",
-    "Download pending system updates. This starts the download process; the system is not updated until update_apply is called.",
+    "Download pending system updates. This starts the download process; the system is not updated until update_apply is called. " + ASYNC_JOB_HINT,
     {
       train: z.string().optional().describe("Update train to download from (default: current)"),
       version: z.string().optional().describe("Specific version to download (default: latest)"),
@@ -382,7 +382,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "update_apply",
-    "Apply previously downloaded system updates. This is a DESTRUCTIVE operation that may reboot the system. The 'confirm' parameter must be true to proceed.",
+    "Apply previously downloaded system updates. This is a DESTRUCTIVE operation that may reboot the system. The 'confirm' parameter must be true to proceed. " + ASYNC_JOB_HINT,
     {
       confirm: z.boolean().describe("Must be true to confirm applying updates"),
       reboot: z.boolean().optional().default(false).describe("Whether to reboot after applying updates"),
@@ -487,7 +487,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "boot_attach_disk",
-    "Attach a disk to the boot pool to create or extend a mirror. This is a DESTRUCTIVE operation that will erase the target disk. The 'confirm' parameter must be true to proceed.",
+    "Attach a disk to the boot pool to create or extend a mirror. This is a DESTRUCTIVE operation that will erase the target disk. The 'confirm' parameter must be true to proceed. " + ASYNC_JOB_HINT,
     {
       dev: z.string().describe("Device name of the disk to attach (e.g. 'sdb')"),
       expand: z.boolean().optional().default(false).describe("Whether to expand the pool size if the new disk is larger"),
@@ -524,7 +524,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "boot_scrub",
-    "Start a scrub of the boot pool to check for and repair data integrity issues.",
+    "Start a scrub of the boot pool to check for and repair data integrity issues. " + ASYNC_JOB_HINT,
     {},
     async () => {
       const result = describeAsyncJob(await client.call("boot.scrub"));

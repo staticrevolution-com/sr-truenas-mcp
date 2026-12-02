@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { TrueNASClient } from "../client.js";
 import { validateDatasetName, validateTrueNASPath } from "../validation.js";
-import { awaitJobResult, describeAsyncJob } from "../job-utils.js";
+import { ASYNC_JOB_HINT, awaitJobResult, describeAsyncJob } from "../job-utils.js";
 
 // Union of all VDEV types accepted by pool.create across roles. TrueNAS
 // rejects illegal type/role combinations server-side (e.g. RAIDZ in a log
@@ -40,7 +40,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "pool_create",
-    "Create a new storage pool (destructive operation — requires confirm)",
+    "Create a new storage pool (destructive operation — requires confirm). " + ASYNC_JOB_HINT,
     {
       name: z
         .string()
@@ -146,7 +146,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "pool_update",
-    "Update pool properties (e.g. autotrim) or add vdevs",
+    "Update pool properties (e.g. autotrim) or add vdevs. " + ASYNC_JOB_HINT,
     {
       id: z.number().describe("Pool ID"),
       autotrim: z.boolean().optional().describe("Enable/disable autotrim"),
@@ -200,7 +200,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "pool_scrub",
-    "Start, stop, or pause a pool scrub",
+    "Start, stop, or pause a pool scrub. " + ASYNC_JOB_HINT,
     {
       name: z.string().describe("Pool name (e.g. 'tank')"),
       action: z.enum(["START", "STOP", "PAUSE"]).describe("Scrub action"),
@@ -215,7 +215,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "pool_export",
-    "Export (disconnect) a pool (destructive — requires confirm)",
+    "Export (disconnect) a pool (destructive — requires confirm). " + ASYNC_JOB_HINT,
     {
       id: z.number().describe("Pool ID"),
       cascade: z.boolean().describe("Stop services using the pool"),
@@ -255,7 +255,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "pool_replace_disk",
-    "Replace a disk in a pool (destructive — requires confirm)",
+    "Replace a disk in a pool (destructive — requires confirm). " + ASYNC_JOB_HINT,
     {
       id: z.number().describe("Pool ID"),
       label: z.string().describe("Label of the disk to replace (VDEV GUID or device name)"),

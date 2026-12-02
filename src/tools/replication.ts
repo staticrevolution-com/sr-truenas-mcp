@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { TrueNASClient } from "../client.js";
 import { validateDatasetName, validateTrueNASPath } from "../validation.js";
-import { describeAsyncJob } from "../job-utils.js";
+import { ASYNC_JOB_HINT, describeAsyncJob } from "../job-utils.js";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -132,7 +132,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "replication_run",
-    "Manually run a replication task now",
+    "Manually run a replication task now. " + ASYNC_JOB_HINT,
     { id: z.number().describe("Replication task ID") },
     async ({ id }) => jsonContent(describeAsyncJob(await client.call("replication.run", [id]))),
   );
@@ -235,7 +235,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "cloudsync_run",
-    "Run a cloud sync task now",
+    "Run a cloud sync task now. " + ASYNC_JOB_HINT,
     { id: z.number().describe("Cloud sync task ID") },
     async ({ id }) => jsonContent(describeAsyncJob(await client.call("cloudsync.sync", [id]))),
   );
@@ -405,7 +405,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "cloud_backup_run",
-    "Run a cloud backup task now",
+    "Run a cloud backup task now. " + ASYNC_JOB_HINT,
     { id: z.number().describe("Cloud backup task ID") },
     async ({ id }) => jsonContent(describeAsyncJob(await client.call("cloud_backup.sync", [id]))),
   );
@@ -471,7 +471,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "cronjob_run",
-    "Run a cron job immediately",
+    "Run a cron job immediately. " + ASYNC_JOB_HINT,
     { id: z.number().describe("Cron job ID") },
     async ({ id }) => jsonContent(describeAsyncJob(await client.call("cronjob.run", [id]))),
   );
@@ -552,7 +552,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "rsync_task_run",
-    "Run an rsync task immediately",
+    "Run an rsync task immediately. " + ASYNC_JOB_HINT,
     { id: z.number().describe("Rsync task ID") },
     async ({ id }) => jsonContent(describeAsyncJob(await client.call("rsynctask.run", [id]))),
   );
