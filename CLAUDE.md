@@ -60,6 +60,7 @@ Single MCP tool (`truenas`) with hierarchical discovery: 278 active actions acro
 - Tier 0 actions silently dropped at registration (never discoverable)
 - Read-only mode (`--read-only` / `TRUENAS_READ_ONLY`) drops tiers 1 and 2 at registration too; a call to a withheld action is refused as *withheld*, never as *unknown*, so a caller cannot conclude the server lacks the capability
 - Tier 1/2 return detailed warnings with two-call confirmation flow
+- For `dataset_delete`, `pool_export`, `snapshot_rollback` and `disk_wipe`, the warning also prints the live state and a `confirm_token` bound to it (dataset `creation`, disk `serial`, pool `guid`, newest snapshot `createtxg`, dependants). Presenting the token on the confirming call re-reads the state and annotates the result if it moved. ⚠ Warn-only: drift does NOT refuse — `FAIL_CLOSED_ON_DRIFT` in `src/confirmation.ts` is the single flip, read in exactly one place
 - Fail-closed: unclassified actions rejected at registration
 - Runtime Zod validation wraps every handler
 - Response filtering (layered matcher: 57 exact keys + 9 suffix patterns + 15-entry NEVER_REDACT allowlist; see `src/filters.ts`) on all returns
@@ -75,6 +76,8 @@ Single MCP tool (`truenas`) with hierarchical discovery: 278 active actions acro
 | `src/client.ts` | WebSocket JSON-RPC 2.0 client (DDP handshake, multiplexing, reconnect) |
 | `src/safety.ts` | Tier classification map (pure data, every action -> tier) |
 | `src/validation.ts` | Path validation (`/mnt/` prefix, no traversal) + dataset-name validation (`validateDatasetName`) |
+| `src/confirmation.ts` | State-bound approval tokens — issue/verify/describe drift. ⚠ WARN-ONLY: drift annotates, it does not refuse. `FAIL_CLOSED_ON_DRIFT` is the one-constant flip |
+| `src/fingerprints.ts` | Which live facts an approval binds to, per action (4 hooks). ⚠ `FINGERPRINTED_ACTIONS` is asserted against the switch that decides, not trusted |
 | `src/consumers.ts` | Live in-use probes — what depends on a dataset/pool/disk, asked of the middleware's own registry. Drives the refusals in `dataset_delete`, `pool_export`, `snapshot_rollback`, `disk_wipe`. ⚠ Fails CLOSED: a probe that errors counts as in use |
 | `src/filters.ts` | Response filtering (layered: 57 exact + 9 suffix + 15 allowlist) |
 | `src/tools/*.ts` | 9 tool modules registering handlers |
@@ -202,6 +205,8 @@ Update: publish a new tagged release (CI builds the binary tarball + GHCR image)
 | `TRUENAS_KEEPALIVE_INTERVAL_MS` | No | Milliseconds between idle `system.info` pings (default `0` = disabled). Useful for persistent-mode deploys where the backend (and its WebSocket) is held open across calls — e.g. an `sr-mcp-gateway` supervised backend. A stateless per-request gateway spawn tears the session down anyway, making it dead weight there. |
 
 ## Known Limitations
+
+- **A `confirm_token` is a correctness aid, not an authorization control.** A caller that does not want its approval bound to live state just omits it, and that is indistinguishable from an action with no fingerprint hook. The signature exists so a tampered or foreign token is *reported*; the key is random per process and never persisted, so a token does not survive a restart — deliberately, since the state it described cannot be vouched for afterwards.
 
 - **`listActions` caps every parameter description at 100 characters.** A description cut by the cap ends `[+]`, and the listing says once that `detail: true` returns the full text. Parameter descriptions registry-wide are over the cap, several of them safety caveats — the gate in `src/__tests__/detail-mode-untruncated.test.ts` asserts the population is non-empty rather than pinning a count no one would re-derive — so **do not act on a `[+]` description without re-reading it in detail mode**. The cap is deliberate (it is what keeps discovery cheap) and `detail: true` is the uncapped channel beside it, covering every action with no per-action opt-in. ⚠ Action descriptions are **not** capped; that is why the `dataset_delete` warning below lives in the action description rather than in `recursive`'s. ⚠ `detail: true` combined with `params`, `confirm` or `reason` is **refused** — it never dispatches, and it never returns a description as though the action had run. The check precedes the tier gates, so its error is about `detail`, not about a missing confirmation.
 - **A job id returned by an asynchronous action is queryable with `job_get`.** 24 actions start a middlewared `@job` and deliberately do not await it (`describeAsyncJob` in `src/job-utils.ts`), because awaiting a replication run or a scrub would block the call for minutes to hours. Until `job_get` / `job_list` existed, **no registered action accepted a job id back**, so those 24 ids were receipts for work whose outcome was unreachable. ⚠ `pool.dataset.delete` is `"job": false`, so polling for it waits on a record that never exists — a job id is not evidence that a method is a job.

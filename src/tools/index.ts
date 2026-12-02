@@ -1,5 +1,6 @@
 import { TrueNASClient } from "../client.js";
 import { ToolRegistry, type ToolRegistryOptions } from "../registry.js";
+import { makeStateBinder } from "../fingerprints.js";
 
 import { register as registerSystem } from "./system.js";
 import { register as registerStorage } from "./storage.js";
@@ -15,7 +16,12 @@ export function buildRegistry(
   client: TrueNASClient,
   options: ToolRegistryOptions = {},
 ): ToolRegistry {
-  const registry = new ToolRegistry(options);
+  // The fingerprinter is built here because this is where the client lives.
+  // `options.fingerprint` still wins, so a test can supply its own (or none).
+  const registry = new ToolRegistry({
+    stateBinder: makeStateBinder(client),
+    ...options,
+  });
 
   // All register() functions call registry.tool() which captures definitions
   registerSystem(registry as any, client);

@@ -11,6 +11,15 @@
 import { z } from "zod";
 import { ACTION_TIERS, SafetyTier, BLOCKED_ACTIONS, getActionTier } from "./safety.js";
 import { filterSensitiveFields } from "./filters.js";
+import {
+  describeVerdict,
+  driftShouldRefuse,
+  issueConfirmToken,
+  tokenInstructions,
+  UNBOUND_APPROVAL_NOTE,
+  verifyConfirmToken,
+  type StateBinder,
+} from "./confirmation.js";
 
 /**
  * Filter an MCP tool result before returning it to the client.
@@ -134,6 +143,13 @@ export interface ToolRegistryOptions {
    * registration, exactly as tier 0 already is — see `readOnly` below.
    */
   readOnly?: boolean;
+  /**
+   * Reads the live state a warning should be bound to, for the few actions
+   * that have a hook. Injected rather than built here so this file stays free
+   * of any TrueNAS client or middleware method name — the whole point of
+   * `safety.ts` being pure data and this being pure enforcement.
+   */
+  stateBinder?: StateBinder;
 }
 
 export class ToolRegistry {
@@ -174,8 +190,32 @@ export class ToolRegistry {
    */
   readonly withheldByReadOnly = new Set<string>();
 
+  /** See `ToolRegistryOptions.stateBinder`. */
+  private readonly stateBinder?: StateBinder;
+
   constructor(options: ToolRegistryOptions = {}) {
     this.readOnly = options.readOnly === true;
+    this.stateBinder = options.stateBinder;
+  }
+
+  /**
+   * Read the live state for an action, or undefined when it has no hook or the
+   * read failed.
+   *
+   * ⚠ A failure here must NOT stop the action. The warning is the primary
+   * product of this path, and a dependency probe that errors is not a reason
+   * to withhold the warning text an approver needs — the in-use refusals in
+   * the handlers are what fail closed on unreadable state, and they do it
+   * before anything executes. Here, the consequence of a failed read is only
+   * that the approval is not state-bound, which is the pre-existing behaviour.
+   */
+  private async readState(action: string, params: Record<string, unknown>) {
+    if (!this.stateBinder?.covers(action)) return undefined;
+    try {
+      return await this.stateBinder.read(action, params);
+    } catch {
+      return undefined;
+    }
   }
 
   /** Called by existing register() functions in place of McpServer.tool() */
@@ -437,16 +477,26 @@ export class ToolRegistry {
           .filter(([k]) => k !== "confirm" && k !== "reason")
           .map(([k, v]) => `  ${k}: ${JSON.stringify(v)}`)
           .join("\n");
+        const state = await this.readState(action, params);
         return {
           content: [{
             type: "text",
-            text: `⚠ HIGH-RISK OPERATION: ${action}\n\n` +
-              `${tool.description}\n\n` +
-              `Parameters:\n${paramSummary || "  (none)"}\n\n` +
-              `This is a tier 1 action — it may be irreversible or have high blast radius.\n` +
-              `To proceed, the user must explicitly approve. Then call again with:\n` +
-              `  confirm: true\n` +
+            text: [
+              `⚠ HIGH-RISK OPERATION: ${action}`,
+              "",
+              tool.description,
+              "",
+              `Parameters:\n${paramSummary || "  (none)"}`,
+              "",
+              ...(state ? [...state.summary, ""] : []),
+              `This is a tier 1 action — it may be irreversible or have high blast radius.`,
+              `To proceed, the user must explicitly approve. Then call again with:`,
+              `  confirm: true`,
               `  reason: "explanation of why this operation is needed"`,
+              ...(state
+                ? ["", ...tokenInstructions(issueConfirmToken(action, params, state))]
+                : []),
+            ].join("\n"),
           }],
         };
       }
@@ -466,17 +516,70 @@ export class ToolRegistry {
           .filter(([k]) => k !== "confirm")
           .map(([k, v]) => `  ${k}: ${JSON.stringify(v)}`)
           .join("\n");
+        const state = await this.readState(action, params);
         return {
           content: [{
             type: "text",
-            text: `⚠ DESTRUCTIVE OPERATION: ${action}\n\n` +
-              `${tool.description}\n\n` +
-              `Parameters:\n${paramSummary || "  (none)"}\n\n` +
-              `This action modifies system state and may not be easily reversible.\n` +
-              `To proceed, the user must explicitly approve. Then call again with:\n` +
+            text: [
+              `⚠ DESTRUCTIVE OPERATION: ${action}`,
+              "",
+              tool.description,
+              "",
+              `Parameters:\n${paramSummary || "  (none)"}`,
+              "",
+              ...(state ? [...state.summary, ""] : []),
+              `This action modifies system state and may not be easily reversible.`,
+              `To proceed, the user must explicitly approve. Then call again with:`,
               `  confirm: true`,
+              ...(state
+                ? ["", ...tokenInstructions(issueConfirmToken(action, params, state))]
+                : []),
+            ].join("\n"),
           }],
         };
+      }
+    }
+
+    // ── The approval is now in hand. Was it given against THIS state? ──────
+    //
+    // Checked here, before dispatch, because the comparison needs the state as
+    // it is immediately prior to execution. The verdict is carried past the
+    // handler and annotated onto its result, so a caller sees the outcome and
+    // the drift together rather than having to correlate two messages.
+    let verdictNote: string[] = [];
+    if (tool.tier !== SafetyTier.Open && this.stateBinder?.covers(action)) {
+      const presented = params.confirm_token;
+      // Read the state ONLY when there is a token to compare it against.
+      // Without one there is nothing to answer, and the read would be calls
+      // made to produce no result on the most common path through this gate.
+      const state =
+        typeof presented === "string" && presented.length > 0
+          ? await this.readState(action, params)
+          : undefined;
+
+      if (typeof presented === "string" && presented.length > 0) {
+        if (!state) {
+          // A token was presented for an action whose state could not be read.
+          // Saying nothing would let a caller believe its binding was honoured.
+          verdictNote = [
+            `⚠ ${action} RAN, and the confirmation token could not be checked: the live state`,
+            "  for this action was not readable at execution time, so no comparison was made.",
+          ];
+        } else {
+          const verdict = verifyConfirmToken(presented, action, params, state);
+          const refusing = verdict.kind !== "match" && driftShouldRefuse();
+          const lines = describeVerdict(action, verdict, refusing);
+          if (refusing && lines.length > 0) {
+            // ⚠ THE FLIP (FAIL_CLOSED_ON_DRIFT) lands here and nowhere else.
+            return { content: [{ type: "text", text: lines.join("\n") }] };
+          }
+          verdictNote = lines;
+        }
+      } else {
+        // The action HAS a hook, so a token was offered in the warning and was
+        // not used. Stated rather than silent: an unbound approval and a bound
+        // one must not look the same in a transcript.
+        verdictNote = [UNBOUND_APPROVAL_NOTE];
       }
     }
 
@@ -497,7 +600,10 @@ export class ToolRegistry {
     //     "[EINVAL] data.confirm: Extra inputs are not permitted", making the
     //     gate unsatisfiable. Strip it so the create/update family stays usable.
     const declaresConfirm = Object.prototype.hasOwnProperty.call(tool.schema, "confirm");
-    const { reason: _r, ...rest } = params;
+    // `confirm_token` is stripped for the same reason `reason` is: it is gate
+    // metadata, no TrueNAS method accepts it, and the upstream pydantic models
+    // forbid extra keys, so a leaked one makes the call unsatisfiable.
+    const { reason: _r, confirm_token: _ct, ...rest } = params;
     let handlerParams: Record<string, unknown> = rest;
     if (!declaresConfirm) {
       const { confirm: _c, ...withoutConfirm } = rest;
@@ -531,12 +637,38 @@ export class ToolRegistry {
         return { error: `Validation failed for "${action}": ${issues}.${hint}` };
       }
       const handlerResult = await tool.handler(result.data as Record<string, unknown>);
-      return filterToolResult(handlerResult);
+      return annotate(filterToolResult(handlerResult), verdictNote);
     }
 
     const handlerResult = await tool.handler(handlerParams);
-    return filterToolResult(handlerResult);
+    return annotate(filterToolResult(handlerResult), verdictNote);
   }
+}
+
+/**
+ * Append the state-binding verdict as a SEPARATE content block.
+ *
+ * Separate, rather than spliced into the handler's own text, because the
+ * handler's block is usually JSON and a note inside it would either corrupt
+ * the JSON or be mistaken for part of the response. A second block is also
+ * what makes the annotation legible to a caller that parses the first one.
+ *
+ * ⚠ Applied AFTER filtering, deliberately. The note is text this server wrote
+ * about its own gate: it contains no middleware payload, and running it
+ * through the field-name filter could only mangle a fact name that happened to
+ * look sensitive.
+ */
+function annotate(result: unknown, note: string[]): unknown {
+  if (note.length === 0) return result;
+  if (
+    result &&
+    typeof result === "object" &&
+    Array.isArray((result as { content?: unknown }).content)
+  ) {
+    const envelope = result as { content: unknown[]; [key: string]: unknown };
+    return { ...envelope, content: [...envelope.content, { type: "text", text: note.join("\n") }] };
+  }
+  return result;
 }
 
 function categorize(name: string): string {
