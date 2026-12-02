@@ -16,6 +16,11 @@ You will need:
    reachable. By default, this is on TCP port 444 over TLS (`wss://`).
    Verify with `curl -kI https://your-truenas:444/api/docs` — a
    200 response means the middleware is reachable.
+
+   Tested against **TrueNAS SCALE 26.0 and 27.0, on one system**. Other
+   releases are untested — see
+   [Tested versions](../README.md#tested-versions) for what that does and
+   does not mean.
 2. **A TrueNAS API key.** In the TrueNAS UI: top-right user menu →
    `My API Keys` → `Add` → name it (e.g., `sr-truenas-mcp`) → choose
    the username it inherits permissions from (typically the admin
