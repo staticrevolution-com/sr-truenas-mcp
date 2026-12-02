@@ -26,6 +26,7 @@ if (args.includes("--help") || args.includes("-h")) {
       "\n" +
       "Optional environment:\n" +
       "  TRUENAS_READ_ONLY        set '1' or 'true' to register ONLY non-destructive actions\n" +
+      "  TRUENAS_MAX_RESPONSE_BYTES   ceiling on one response (default 262144; 0 disables)\n" +
       "  TRUENAS_VERIFY_SSL       set 'false' to skip TLS verification (warns on stderr)\n" +
       "  TRUENAS_SKIP_PREFLIGHT   set '1' to bypass the startup health check\n" +
       "  TRUENAS_LOG_LEVEL        error|warn|info|debug — structured stderr logs (default: error)\n" +
@@ -96,6 +97,26 @@ if (readOnly) {
   );
 }
 
+/**
+ * Response cap, from the environment.
+ *
+ * An unparseable value is ignored rather than treated as 0, because 0 DISABLES
+ * the cap: a typo must not silently remove a limit the operator was trying to
+ * set. A negative number is likewise ignored.
+ */
+function maxResponseBytesFromEnv(): number | undefined {
+  const raw = process.env.TRUENAS_MAX_RESPONSE_BYTES;
+  if (raw === undefined || raw.trim() === "") return undefined;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    console.error(
+      `Warning: TRUENAS_MAX_RESPONSE_BYTES=${raw} is not a non-negative number; ignoring it and using the default cap.`,
+    );
+    return undefined;
+  }
+  return Math.floor(parsed);
+}
+
 async function main(): Promise<void> {
   const logger = createLogger();
 
@@ -124,6 +145,7 @@ async function main(): Promise<void> {
     logger,
     keepaliveIntervalMs,
     readOnly,
+    maxResponseBytes: maxResponseBytesFromEnv(),
   });
 }
 

@@ -65,6 +65,8 @@ Single MCP tool (`truenas`) with hierarchical discovery: 278 active actions acro
 - Fail-closed: unclassified actions rejected at registration
 - Runtime Zod validation wraps every handler
 - Response filtering (layered matcher: 57 exact keys + 9 suffix patterns + 15-entry NEVER_REDACT allowlist; see `src/filters.ts`) on all returns
+- Value-level scrubbing of credential-shaped literals on every string leaf AND on non-JSON text (middleware errors used to pass through verbatim). ⚠ Known credential FORMATS only — no entropy or length heuristic, because measured against 6.2 MB of real read output a hex-32 rule fires 51× and a base64-40 rule 500× on image digests and internal ids. One length-shaped exception (the TrueNAS API key), named in a test
+- A response cap (`TRUENAS_MAX_RESPONSE_BYTES`, default 256 KiB, 0 disables) that WITHHOLDS rather than truncates, since truncated JSON can parse as something smaller that looks complete. ⚠ Scrub runs BEFORE the cap: cutting first leaves a credential straddling the cut unmatched. `filesystem_get` is exempt — its caller sets `max_bytes`
 - Live in-use refusals on the widest-blast-radius actions: `dataset_delete`, `pool_export`, `snapshot_rollback` and `disk_wipe` ask what depends on the target before acting, name every dependant, and require a named acknowledgement (`acknowledge_consumers` / `acknowledge_pool_member`) to proceed
 - Path validation on every filesystem-touching handler (`validateTrueNASPath` enforces `/mnt/` prefix, no `..`, no null bytes) and dataset-name validation on every ZFS-side handler (`validateDatasetName`: charset `[a-zA-Z0-9._:/-]`, max 255, no `..`, no null bytes)
 
@@ -201,6 +203,7 @@ Update: publish a new tagged release (CI builds the binary tarball + GHCR image)
 | `TRUENAS_URL` | Yes | TrueNAS URL (e.g., `wss://truenas.local:444`) |
 | `TRUENAS_API_KEY` | Yes | API key from TrueNAS UI |
 | `TRUENAS_VERIFY_SSL` | No | Set `false` to skip TLS verification (warns on stderr) |
+| `TRUENAS_MAX_RESPONSE_BYTES` | No | Ceiling on one response's text in bytes (default 262144; `0` disables). An over-cap response is withheld with guidance, never truncated. ⚠ An unparseable value is ignored with a warning, not treated as `0` |
 | `TRUENAS_READ_ONLY` | No | Set `1`/`true` to register ONLY tier 3 actions. Tiers 1 and 2 are dropped at registration exactly as tier 0 is — absent from discovery, not refused at dispatch. Same effect as the `--read-only` flag; there is deliberately no way to turn it back off. ⚠ Constrains this server, not the API key — pair with a `READONLY_ADMIN` key |
 | `TRUENAS_SKIP_PREFLIGHT` | No | Set `1` to bypass the startup health check (default: preflight runs, fails-fast on misconfig) |
 | `TRUENAS_LOG_LEVEL` | No | `error` (default) / `warn` / `info` / `debug`. Emits JSON-line structured logs to stderr. Never includes params or response bodies. |

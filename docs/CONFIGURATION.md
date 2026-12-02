@@ -221,6 +221,31 @@ The MCP tool annotations change too: `readOnlyHint: true` and
 use that directly — a read-only deployment that kept announcing itself
 destructive would be invisible to the policy meant to admit it.
 
+### `TRUENAS_MAX_RESPONSE_BYTES`
+
+Default: `262144` (256 KiB). `0` disables the cap.
+
+```
+TRUENAS_MAX_RESPONSE_BYTES=524288
+```
+
+A single response larger than this is **withheld**, not truncated — the message
+names the size, names the cap and points at the action's own `limit` / `offset`
+/ filter parameters. Truncated JSON either fails to parse or parses as
+something smaller that looks complete, which is worse than no answer.
+
+The default was chosen against measured sizes on a real system: of 83 tier-3
+read responses, `dataset_list` was 3.5 MiB, `app_available` 1.4 MiB,
+`snapshot_list` 1.0 MiB, and the fourth largest was 76 KiB. A 100 KiB cap would
+have intercepted three routine reads.
+
+`filesystem_get` is exempt: it exists to return bytes and its caller already
+sets a budget with `max_bytes` (1 MiB default, 16 MiB ceiling).
+
+⚠ A value that is not a non-negative number is **ignored with a warning on
+stderr**, rather than treated as `0` — because `0` disables the cap, and a typo
+must not silently remove a limit the operator was trying to set.
+
 ### Human approval (elicitation)
 
 Nothing to configure here — this section exists because the behaviour depends
