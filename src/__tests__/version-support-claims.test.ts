@@ -100,3 +100,35 @@ describe("The TrueNAS version-support claim", () => {
     expect(read("docs/INSTALL.md")).toContain(canonical!);
   });
 });
+
+/**
+ * Gates the ARC/memory reachability claim in `plans/ROADMAP.md`.
+ *
+ * ⚠ That entry was wrong for months in the direction that costs work: it
+ * described ARC and memory metrics as a hole needing a new handler and an SSH
+ * design, when `reporting_graphs` / `reporting_get_data` already reach
+ * `arcsize` and `memory` as tier-3 reads. A roadmap entry that overstates a
+ * gap does not merely sit there — it gets planned against, and the plan is for
+ * work that is already done.
+ *
+ * This cannot re-measure TrueNAS from a unit test. What it CAN do is assert
+ * that the three reporting actions the correction depends on are registered
+ * and open — so if one is ever removed or reclassified, the claim stops being
+ * true and this fails, instead of the entry silently becoming wrong again.
+ */
+describe("the ROADMAP's ARC correction rests on actions that still exist", () => {
+  it("the reporting actions it cites are registered and tier 3", async () => {
+    const { ACTION_TIERS, SafetyTier } = await import("../safety.js");
+    for (const action of ["reporting_graphs", "reporting_get_data", "reporting_config"]) {
+      expect(ACTION_TIERS[action], `${action} is not in the tier map`).toBe(SafetyTier.Open);
+    }
+  });
+
+  it("the entry names what is NOT reachable, not just what is", () => {
+    const roadmap = read("plans/ROADMAP.md");
+    // The correction is only useful if it still says where the real gap is.
+    expect(roadmap).toContain("class breakdown");
+    expect(roadmap).toContain("kernel log");
+    expect(roadmap).toContain("arcsize");
+  });
+});
