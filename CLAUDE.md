@@ -58,6 +58,7 @@ Single MCP tool (`truenas`) with hierarchical discovery: 278 active actions acro
 
 **Safety enforcement** is centralized in `src/registry.ts`:
 - Tier 0 actions silently dropped at registration (never discoverable)
+- Read-only mode (`--read-only` / `TRUENAS_READ_ONLY`) drops tiers 1 and 2 at registration too; a call to a withheld action is refused as *withheld*, never as *unknown*, so a caller cannot conclude the server lacks the capability
 - Tier 1/2 return detailed warnings with two-call confirmation flow
 - Fail-closed: unclassified actions rejected at registration
 - Runtime Zod validation wraps every handler
@@ -193,6 +194,7 @@ Update: publish a new tagged release (CI builds the binary tarball + GHCR image)
 | `TRUENAS_URL` | Yes | TrueNAS URL (e.g., `wss://truenas.local:444`) |
 | `TRUENAS_API_KEY` | Yes | API key from TrueNAS UI |
 | `TRUENAS_VERIFY_SSL` | No | Set `false` to skip TLS verification (warns on stderr) |
+| `TRUENAS_READ_ONLY` | No | Set `1`/`true` to register ONLY tier 3 actions. Tiers 1 and 2 are dropped at registration exactly as tier 0 is — absent from discovery, not refused at dispatch. Same effect as the `--read-only` flag; there is deliberately no way to turn it back off. ⚠ Constrains this server, not the API key — pair with a `READONLY_ADMIN` key |
 | `TRUENAS_SKIP_PREFLIGHT` | No | Set `1` to bypass the startup health check (default: preflight runs, fails-fast on misconfig) |
 | `TRUENAS_LOG_LEVEL` | No | `error` (default) / `warn` / `info` / `debug`. Emits JSON-line structured logs to stderr. Never includes params or response bodies. |
 | `TRUENAS_KEEPALIVE_INTERVAL_MS` | No | Milliseconds between idle `system.info` pings (default `0` = disabled). Useful for persistent-mode deploys where the backend (and its WebSocket) is held open across calls — e.g. an `sr-mcp-gateway` supervised backend. A stateless per-request gateway spawn tears the session down anyway, making it dead weight there. |

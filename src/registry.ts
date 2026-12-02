@@ -128,8 +128,55 @@ const CATEGORIES: Record<string, string> = {
   audit: "Audit logs, audit configuration, and system security",
 };
 
+export interface ToolRegistryOptions {
+  /**
+   * Register ONLY tier 3 actions. Every tier 1 and tier 2 action is dropped at
+   * registration, exactly as tier 0 already is — see `readOnly` below.
+   */
+  readOnly?: boolean;
+}
+
 export class ToolRegistry {
   tools = new Map<string, CapturedTool>();
+
+  /**
+   * Read-only mode: the whole write surface is removed at registration rather
+   * than refused at dispatch.
+   *
+   * 🔑 **Why registration and not a dispatch check.** A gate that refuses at
+   * call time still advertises the action, so a model discovers
+   * `dataset_delete`, plans around it, and learns only on the attempt that it
+   * was never available — and a dispatch check is one `if` away from being
+   * bypassed by the next handler that forgets it. Dropping at registration is
+   * the same mechanism tier 0 already uses, for the same reason: the strongest
+   * statement about an action is that it does not exist in this process.
+   *
+   * ⚠ This is NOT the per-caller policy engine the architecture deliberately
+   * refuses to be. It varies nothing per caller: the flag is a property of the
+   * whole process, chosen by whoever started it, and every client of that
+   * process sees the identical surface. Narrowing what one agent may do
+   * remains the gateway's job, via per-token RBAC.
+   */
+  readonly readOnly: boolean;
+
+  /**
+   * Actions withheld BECAUSE read-only mode is on — tiers 1 and 2 only.
+   *
+   * Kept so `execute()` can say "withheld by read-only mode" instead of
+   * "unknown action". The distinction is the whole point: an agent told an
+   * action does not exist will conclude this server cannot do it and stop
+   * asking, which is a false conclusion about the server and a confusing one
+   * for the operator who turned the flag on.
+   *
+   * ⚠ Tier 0 actions are deliberately NOT recorded here. They are not
+   * discoverable in any mode and never have been; naming them in a refusal
+   * would make them discoverable through the refusal.
+   */
+  readonly withheldByReadOnly = new Set<string>();
+
+  constructor(options: ToolRegistryOptions = {}) {
+    this.readOnly = options.readOnly === true;
+  }
 
   /** Called by existing register() functions in place of McpServer.tool() */
   tool(
@@ -144,6 +191,15 @@ export class ToolRegistry {
     // Fail-closed: refuse to register unclassified actions
     const tier = getActionTier(name);
     if (tier === undefined) return;
+
+    // Read-only: everything that is not tier 3 goes the way of tier 0. The
+    // membership test is "is this tier Open", not "is this tier one of the
+    // destructive ones", so a tier added later is withheld by default rather
+    // than registered until somebody notices.
+    if (this.readOnly && tier !== SafetyTier.Open) {
+      this.withheldByReadOnly.add(name);
+      return;
+    }
 
     const category = categorize(name);
     this.tools.set(name, { name, description, schema, handler, category, tier });
@@ -160,8 +216,19 @@ export class ToolRegistry {
       `TrueNAS MCP — ${this.tools.size} tools across ${counts.size} categories\n`,
       "Call with a category to see available actions, or with category + action + params to execute.",
       "Not sure what release the target system runs? system_version (category system) reports it — API behavior differs across TrueNAS major versions.\n",
-      "Categories:",
     ];
+
+    // Stated up front, because the alternative is a caller reasoning about a
+    // surface it cannot see the shape of. Without this line the only evidence
+    // of read-only mode is an absence, and an absence reads as "this server
+    // cannot do that" rather than "this server was started without it".
+    if (this.readOnly) {
+      lines.push(
+        `READ-ONLY MODE is active. ${this.withheldByReadOnly.size} state-changing actions were withheld at startup and cannot be executed by this process — no confirmation, reason or retry will reach them. Only non-destructive actions are registered. To use the full surface, the operator must restart this server without --read-only (TRUENAS_READ_ONLY).\n`,
+      );
+    }
+
+    lines.push("Categories:");
 
     for (const [cat, desc] of Object.entries(CATEGORIES)) {
       const count = counts.get(cat);
@@ -183,6 +250,17 @@ export class ToolRegistry {
 
     const actions = [...this.tools.values()].filter((t) => t.category === category);
     if (actions.length === 0) {
+      // A real category with nothing in it is almost always read-only mode
+      // having taken all of it (e.g. every `update` action changes state).
+      // Reporting a bare "no actions" would be true and misleading.
+      if (this.readOnly) {
+        return (
+          `No actions available in category "${category}" — READ-ONLY MODE is active and every action in ` +
+          `this category changes system state, so none were registered. Read-only withheld ` +
+          `${this.withheldByReadOnly.size} actions in total at startup. This is a startup choice, not a ` +
+          `limitation of the category: restart without --read-only (TRUENAS_READ_ONLY) to use them.`
+        );
+      }
       return `No actions found in category "${category}".`;
     }
 
@@ -252,6 +330,12 @@ export class ToolRegistry {
 
     const inCategory = [...this.tools.values()].filter((t) => t.category === category);
     if (inCategory.length === 0) {
+      if (this.readOnly) {
+        return (
+          `No actions available in category "${category}" — READ-ONLY MODE is active and every action in ` +
+          `this category changes system state, so none were registered.`
+        );
+      }
       return `No actions found in category "${category}".`;
     }
 
@@ -303,6 +387,23 @@ export class ToolRegistry {
     params: Record<string, unknown>
   ): Promise<unknown> {
     const tool = this.tools.get(action);
+
+    // Checked BEFORE the unknown-action path. A withheld action is not an
+    // unknown one, and saying so is the difference between "this server cannot
+    // do that" (false, and a caller stops asking) and "this process was
+    // started read-only" (true, and actionable by the operator).
+    if (!tool && this.withheldByReadOnly.has(action)) {
+      return {
+        error:
+          `REFUSED: "${action}" is withheld because this server is running in READ-ONLY MODE. ` +
+          `It is a state-changing action and was not registered at startup, so it cannot be executed ` +
+          `by this process — confirm, reason and retries all make no difference. The action exists and ` +
+          `is supported; it is this deployment that is read-only. Only the operator can change that, ` +
+          `by restarting without --read-only (TRUENAS_READ_ONLY). Do not report this as an unsupported ` +
+          `or missing feature.`,
+      };
+    }
+
     if (!tool) {
       // Unknown category first — otherwise the "Available:" list below is
       // built from a category filter that matches nothing and renders empty.

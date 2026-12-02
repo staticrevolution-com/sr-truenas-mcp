@@ -2,14 +2,19 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { TrueNASClient } from "./client.js";
 import { buildRegistry } from "./tools/index.js";
 import { registerResources } from "./resources.js";
-import { createMcpServer, connectStdio, TRUENAS_TOOL_ANNOTATIONS } from "./mcp-adapter.js";
+import {
+  createMcpServer,
+  connectStdio,
+  TRUENAS_TOOL_ANNOTATIONS,
+  TRUENAS_TOOL_ANNOTATIONS_READ_ONLY,
+} from "./mcp-adapter.js";
 import { type Logger } from "./logger.js";
 
 /**
  * Re-exported for tests and external consumers. Defined in `mcp-adapter.ts`
  * (the SDK boundary).
  */
-export { TRUENAS_TOOL_ANNOTATIONS };
+export { TRUENAS_TOOL_ANNOTATIONS, TRUENAS_TOOL_ANNOTATIONS_READ_ONLY };
 
 export interface ServerConfig {
   baseUrl: string;
@@ -19,6 +24,11 @@ export interface ServerConfig {
   logger?: Logger;
   /** Keepalive ping interval in ms. 0 disables. See `TrueNASClientConfig`. */
   keepaliveIntervalMs?: number;
+  /**
+   * Register only tier 3 (non-destructive) actions. Every tier 1 and tier 2
+   * action is dropped at registration — see `ToolRegistry.readOnly`.
+   */
+  readOnly?: boolean;
 }
 
 export function createServer(config: ServerConfig): McpServer {
@@ -38,7 +48,7 @@ export function createServer(config: ServerConfig): McpServer {
     version: "1.6.1",
     description:
       "Hardened MCP server for TrueNAS SCALE — 278 safety-tiered actions behind a single hierarchical interface",
-    registry: buildRegistry(client),
+    registry: buildRegistry(client, { readOnly: config.readOnly === true }),
     registerResources: (server) => registerResources(server, client),
   });
 }

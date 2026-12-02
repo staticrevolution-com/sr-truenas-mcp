@@ -1,5 +1,5 @@
 import { TrueNASClient } from "../client.js";
-import { ToolRegistry } from "../registry.js";
+import { ToolRegistry, type ToolRegistryOptions } from "../registry.js";
 
 import { register as registerSystem } from "./system.js";
 import { register as registerStorage } from "./storage.js";
@@ -11,8 +11,11 @@ import { register as registerReplication } from "./replication.js";
 import { register as registerFilesystem } from "./filesystem.js";
 import { register as registerJobs } from "./jobs.js";
 
-export function buildRegistry(client: TrueNASClient): ToolRegistry {
-  const registry = new ToolRegistry();
+export function buildRegistry(
+  client: TrueNASClient,
+  options: ToolRegistryOptions = {},
+): ToolRegistry {
+  const registry = new ToolRegistry(options);
 
   // All register() functions call registry.tool() which captures definitions
   registerSystem(registry as any, client);

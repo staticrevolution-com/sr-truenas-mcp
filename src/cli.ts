@@ -25,12 +25,18 @@ if (args.includes("--help") || args.includes("-h")) {
       "  TRUENAS_API_KEY      API key from TrueNAS UI (Credentials -> API Keys)\n" +
       "\n" +
       "Optional environment:\n" +
+      "  TRUENAS_READ_ONLY        set '1' or 'true' to register ONLY non-destructive actions\n" +
       "  TRUENAS_VERIFY_SSL       set 'false' to skip TLS verification (warns on stderr)\n" +
       "  TRUENAS_SKIP_PREFLIGHT   set '1' to bypass the startup health check\n" +
       "  TRUENAS_LOG_LEVEL        error|warn|info|debug — structured stderr logs (default: error)\n" +
       "  TRUENAS_KEEPALIVE_INTERVAL_MS  ms between idle system.info pings (default: 0 = disabled)\n" +
       "\n" +
       "Flags:\n" +
+      "  --read-only          register only tier 3 (non-destructive) actions; every\n" +
+      "                       state-changing action is dropped at startup and is not\n" +
+      "                       callable, whatever a client sends. Pair it with a TrueNAS\n" +
+      "                       API key owned by a READONLY_ADMIN account so the server's\n" +
+      "                       own credential cannot write either.\n" +
       "  -v, --version        print version and exit\n" +
       "  -h, --help           print this help and exit\n",
   );
@@ -60,12 +66,34 @@ if (!apiKey || !apiKey.trim()) {
 
 const verifySsl = process.env.TRUENAS_VERIFY_SSL !== "false";
 
+/**
+ * Read-only mode. Either channel turns it on, and neither can turn it off —
+ * there is deliberately no `--read-write` and no falsy env value that
+ * overrides the flag. A safety switch with an off switch beside it is one an
+ * argument-order mistake can disable, and the recovery for "I meant to be
+ * read-only" is a restart, not a surprise write.
+ */
+const readOnly =
+  args.includes("--read-only") ||
+  process.env.TRUENAS_READ_ONLY === "1" ||
+  process.env.TRUENAS_READ_ONLY === "true";
+
 // Security warnings
 if (!verifySsl) {
   console.error("Warning: TLS certificate verification is disabled (TRUENAS_VERIFY_SSL=false)");
 }
 if (baseUrl.startsWith("http://") || baseUrl.startsWith("ws://")) {
   console.error("Warning: Connecting over plaintext (no TLS). API key will be transmitted unencrypted.");
+}
+
+// Announced on stderr because the operator's evidence that the flag took
+// effect should not be the absence of actions in a client's tool list.
+if (readOnly) {
+  console.error(
+    "Read-only mode: only non-destructive (tier 3) actions will be registered. " +
+      "State-changing actions are dropped at startup and are not callable. " +
+      "This does NOT restrict the TrueNAS API key itself — pair it with a READONLY_ADMIN key.",
+  );
 }
 
 async function main(): Promise<void> {
@@ -89,7 +117,14 @@ async function main(): Promise<void> {
     logger.info("preflight ok", { durMs: result.durationMs });
   }
 
-  await startStdio({ baseUrl: baseUrl!, apiKey: apiKey!, verifySsl, logger, keepaliveIntervalMs });
+  await startStdio({
+    baseUrl: baseUrl!,
+    apiKey: apiKey!,
+    verifySsl,
+    logger,
+    keepaliveIntervalMs,
+    readOnly,
+  });
 }
 
 main().catch((err) => {
