@@ -9,6 +9,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Nothing yet.
 
+## [1.6.1] — 2026-12-02
+
+### Security
+
+- **Cleared four advisories in the runtime dependency tree** (#65). `ws`
+  8.22.2 → 8.23.1 (GHSA-37g9-w4hg-h9qr, memory exhaustion via unbounded
+  automatic pong responses), `cross-spawn` 7.0.6 → 7.1.2
+  (GHSA-ghv9-86vm-4v8m, command injection on Windows), `hono`
+  4.13.14 → 4.13.23 (five advisories) and `@hono/node-server`
+  1.19.17 → 2.1.11. Lockfile only — no `--force`, no `overrides`, and
+  `package.json` is unchanged.
+
+  All four were published after the dependency bumps that preceded them, not
+  introduced by any change here: three were byte-identical in v1.6.0's
+  lockfile, and `ws` moved *within* the vulnerable `8.0.0 – 8.22.2` range
+  rather than into it. The audit job had passed on those same versions two
+  days earlier, which is what the weekly `cron` in CI exists to catch — the
+  tree does not have to move for the risk to appear.
+
+  Reachability in the published image was measured rather than assumed: the
+  runtime stage installs production `node_modules`, so these packages are
+  present on disk, but the entrypoint runs the esbuild bundle, which contains
+  no `hono` and no `cross-spawn` — this server is stdio-only and never
+  constructs an HTTP transport, so those are tree-shaken out. Only `ws` is
+  load-bearing, as the client of the TrueNAS WebSocket.
+
+  One advisory is deliberately not addressed: `node-tar`
+  GHSA-72fp-85cc-g945 is reached only through the `@yao-pkg/pkg`
+  devDependency, is excluded by `--omit=dev`, and clearing it needs `tar`
+  8.0.2+ — a major move of the dependency that builds the release binary.
+
+### Changed
+
+- **Every action that starts a background job now names `job_get` in its own
+  description** (#66). `job_get` has resolved a job id since v1.6.0, but all
+  24 actions that start an unawaited `@job` still described the id as a
+  receipt, and the only thing naming `job_get` was the note in the payload
+  returned *after* the call — too late for a caller choosing between actions
+  from `listActions`. Of the 24, exactly one mentioned a job at all, and it
+  named no way to monitor one.
+
+  The sentence lives in a single exported constant referenced by all 24 sites,
+  and a test asserts every action that calls `describeAsyncJob` carries it,
+  deriving both sides by scanning rather than from a list of names — so a 25th
+  async action that forgets it fails, as does a synchronous action that
+  wrongly claims its result is behind `job_get`. Wording only: no behaviour,
+  tier or schema change.
+
 ## [1.6.0] — 2026-11-27
 
 ### Fixed
