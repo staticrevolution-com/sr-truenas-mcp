@@ -26,9 +26,28 @@ interface StubImpl {
   call?: (method: string, params: unknown[]) => unknown;
 }
 
+/**
+ * Methods the in-use check calls on every `dataset_delete`, answered here as
+ * "nothing depends on this".
+ *
+ * These tests are about the recursive-snapshot trap, and their premise is a
+ * dataset with no other dependants — so the consumer probes are answered
+ * rather than left to throw. ⚠ Letting them throw would NOT have made these
+ * tests stricter: the in-use check fails closed on a failed probe, so every
+ * delete would refuse for the wrong reason and the snapshot assertions below
+ * would be testing a message they never reach. The in-use behaviour has its
+ * own file (`live-consumer-refusals.test.ts`).
+ */
+const NO_CONSUMERS: Record<string, unknown> = {
+  "pool.dataset.attachments": [],
+  "pool.dataset.processes": [],
+  "iscsi.extent.query": [],
+};
+
 function stubClient(impl: StubImpl): TrueNASClient {
   return {
     call: async (method: string, params: unknown[] = []) => {
+      if (Object.prototype.hasOwnProperty.call(NO_CONSUMERS, method)) return NO_CONSUMERS[method];
       if (!impl.call) throw new Error(`unexpected call(${method})`);
       return impl.call(method, params);
     },

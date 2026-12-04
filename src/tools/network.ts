@@ -3,6 +3,7 @@ import { z } from "zod";
 import { TrueNASClient } from "../client.js";
 import { validateHomeDirectory, validateTrueNASPath } from "../validation.js";
 import { ASYNC_JOB_HINT, describeAsyncJob } from "../job-utils.js";
+import { diskMembership, owningPool } from "../consumers.js";
 
 export function register(server: McpServer, client: TrueNASClient): void {
   // ---------------------------------------------------------------------------
@@ -651,14 +652,90 @@ export function register(server: McpServer, client: TrueNASClient): void {
           "Wipe mode: QUICK erases partitions, FULL overwrites with zeros, FULL_RANDOM with random data",
         ),
       synccache: z.boolean().optional().default(true).describe("Sync cache after wipe"),
+      acknowledge_pool_member: z
+        .boolean()
+        .optional()
+        .describe("Affirms that wiping a disk the refusal named as a pool or boot member is intended"),
       confirm: z.boolean().describe("Must be true to confirm wipe"),
     },
-    async ({ id, dev_name, mode, synccache, confirm }) => {
+    async ({ id, dev_name, mode, synccache, confirm, acknowledge_pool_member }) => {
       if (!confirm) {
         return {
           content: [{ type: "text", text: "Wipe aborted: 'confirm' must be set to true." }],
         };
       }
+
+      // ── Is this disk in use by a pool, or is it a BOOT device? ───────────
+      //
+      // Nothing stopped this before. `confirm: true` on the wrong device name
+      // was a wiped pool member or a wiped boot disk, and the only difference
+      // between those and the intended target is one or two characters.
+      //
+      // ⚠ `disk.query` HAS a `pool` field and it is not usable for this.
+      // Measured 2026-12-02 on a system with two imported pools: all 12 disk
+      // records reported `pool: null`, the ten pool members included. A guard
+      // on that field would have been green and wrong on every disk it existed
+      // to protect. The pools are asked instead.
+      if (acknowledge_pool_member !== true) {
+        const membership = await diskMembership(client);
+        const candidates = [dev_name, id].filter((d): d is string => typeof d === "string" && d.length > 0);
+        const inPool = candidates.filter((d) => membership.poolMembers.has(d));
+        const inBoot = candidates.filter((d) => membership.bootMembers.has(d));
+
+        if (membership.unavailable.length > 0) {
+          // Fail closed: an unanswered question looks exactly like "not a
+          // member", and the two mean opposite things here.
+          return {
+            content: [
+              {
+                type: "text",
+                text: [
+                  `REFUSED: cannot establish whether "${dev_name}" is in use, so the wipe was not started.`,
+                  "",
+                  "Failed probe(s):",
+                  ...membership.unavailable.map((u) => `  ${u.probe}: ${u.error}`),
+                  "",
+                  "A disk that cannot be shown to be free is treated as in use. Resolve the probe",
+                  "failure and retry, or pass acknowledge_pool_member: true if the device is known",
+                  "to be unused by other means.",
+                ].join("\n"),
+              },
+            ],
+          };
+        }
+
+        if (inBoot.length > 0 || inPool.length > 0) {
+          const poolName = inPool.length > 0 ? await owningPool(client, inPool[0]) : undefined;
+          return {
+            content: [
+              {
+                type: "text",
+                text: [
+                  `REFUSED: "${dev_name}" is ${inBoot.length > 0 ? "a BOOT POOL device" : `in use by ${poolName ? `pool "${poolName}"` : "a pool"}`}.`,
+                  "",
+                  inBoot.length > 0
+                    ? "This is one of the devices the system boots from. Wiping it does not degrade a\ndata pool — it destroys the installation, and the box does not come back."
+                    : "Wiping a pool member destroys that vdev's share of the pool. Depending on the\nlayout, the pool is degraded, or it is gone with every dataset on it.",
+                  "",
+                  "Pool member devices seen: " +
+                    (membership.poolMembers.size > 0 ? [...membership.poolMembers].join(", ") : "(none)"),
+                  "Boot devices seen: " +
+                    (membership.bootMembers.size > 0 ? [...membership.bootMembers].join(", ") : "(none)"),
+                  "",
+                  "If this disk is genuinely being removed from service, take it out of the pool",
+                  "first — pool_replace_disk, or a detach through the TrueNAS UI — so the pool is",
+                  "told rather than discovering it. Then wipe it.",
+                  "",
+                  "To wipe it anyway, pass acknowledge_pool_member: true alongside confirm. Do not",
+                  "set that on the strength of this message: it is an acknowledgement that somebody",
+                  "accepted losing what is on the named pool.",
+                ].join("\n"),
+              },
+            ],
+          };
+        }
+      }
+
       // disk.wipe is a long-running @job; describe it rather than blocking.
       const result = describeAsyncJob(await client.call("disk.wipe", [dev_name, mode, synccache]));
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };

@@ -70,6 +70,8 @@ src/
 │                     execute() with tier + Zod + filter
 ├── safety.ts         Pure data: every action name → tier (0/1/2/3)
 ├── validation.ts     validateTrueNASPath, validateDatasetName
+├── consumers.ts      Live in-use probes: what depends on a dataset,
+│                     a pool or a disk, asked of the system itself
 ├── filters.ts        filterSensitiveFields — 3-layer matcher
 ├── resources.ts      12 read-only MCP Resources (filtered)
 ├── logger.ts         JSON-line stderr logger, gated by env
@@ -336,6 +338,69 @@ registered set on every CI run. Drift is caught immediately.
 
 The 32 in-handler `confirm` checks that survived from upstream remain
 as defense in depth; they are not the primary gate.
+
+### Why destructive actions ask the system what is using the target
+
+A confirmation gate asks the **caller** whether it means to do something. It
+never asks the **system** whether anything else depends on the target. Those
+are different questions, and the tier system only ever answered the first.
+
+`src/consumers.ts` answers the second, and four actions refuse until it has
+been read: `dataset_delete`, `pool_export`, `snapshot_rollback` and
+`disk_wipe`. Each refusal names every dependant it found and is overridden by
+a **named** parameter (`acknowledge_consumers`, `acknowledge_pool_member`) —
+never by a general force flag, so a caller cannot acknowledge a class of
+hazard it was never shown.
+
+**The source of truth is the middleware's own dependency registry**, not a
+list kept here. `pool.dataset.attachments` and `pool.attachments` are what
+the TrueNAS UI warns from; asking them means a consumer type TrueNAS adds
+after this code was written still produces a refusal. A hand-maintained list
+of "things that might use a dataset" would be correct on the day it was
+written and silently incomplete afterwards, which is the decay pattern this
+codebase gates against everywhere else. Measured on 2026-12-02 against
+TrueNAS 27.0, those calls reported `SMB Share`, `Snapshot Task`, `VM`, `LXC`,
+`Docker` and `Apps` without `consumers.ts` knowing any of those names.
+
+Four decisions inside it are less obvious than the idea:
+
+- **A failed probe counts as in use.** A middleware error leaves the
+  attachment list empty, which is indistinguishable from "nothing depends on
+  this" and means the opposite. The refusal says the report is incomplete and
+  names the probe that failed.
+- **Process command lines are reported as pid, name and service — never
+  verbatim.** A command line is free text that can carry a credential passed
+  as an argument, and this server's response filter matches field *names*, so
+  it is structurally incapable of redacting a secret inside a string. Naming
+  the process identifies what to stop; reproducing its arguments would open a
+  new unredactable channel.
+- **iSCSI extents are probed a second time, directly.** The attachment
+  registry was verified against live SMB, VM, LXC, Docker and Apps consumers;
+  it was **not** verified against an iSCSI extent, because the measured system
+  has none. "The registry probably covers it" is an assumption with an
+  exported zvol behind it, so extents are also asked about by name and the
+  answers merged. If it turns out the registry does report them, this is a
+  duplicate mention rather than a wrong one.
+- **`disk.query`'s `pool` field is not used, because it does not work for
+  this.** Measured on a system with two imported pools and 12 disks: every
+  record reported `pool: null`, the ten pool members included. A guard on that
+  field would have been green and wrong on every disk it existed to protect.
+  `pool.get_disks` and `boot.get_disks` are asked instead, because they derive
+  from the pools themselves.
+
+**Scope, carried with the claim.** The dependency behaviour was measured on
+one system, on TrueNAS 27.0, across 476 datasets: 421 had no attachment at
+all, 55 had at least one, and 25 had an attachment that was not a periodic
+snapshot task. So refusing on every attachment fires on roughly 12% of
+datasets on that system. `ADVISORY_ATTACHMENT_TYPES` in `consumers.ts` is the
+one-line narrowing if that proves too noisy in practice; it is deliberately
+empty, and a test asserts it is, so narrowing it is a visible change rather
+than a quiet edit.
+
+This is **not** a policy engine and does not contradict the non-goal below. It
+varies nothing per caller: every caller gets the same refusal for the same
+live state, and what changes the answer is the state of the system rather than
+who is asking.
 
 ## Response filtering
 

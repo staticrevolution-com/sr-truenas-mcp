@@ -3,6 +3,13 @@ import { z } from "zod";
 import { TrueNASClient } from "../client.js";
 import { validateDatasetName, validateTrueNASPath } from "../validation.js";
 import { ASYNC_JOB_HINT, awaitJobResult, describeAsyncJob } from "../job-utils.js";
+import {
+  consumerRefusal,
+  datasetConsumers,
+  isInUse,
+  poolConsumers,
+  zvolIscsiConsumers,
+} from "../consumers.js";
 
 // Union of all VDEV types accepted by pool.create across roles. TrueNAS
 // rejects illegal type/role combinations server-side (e.g. RAIDZ in a log
@@ -220,14 +227,68 @@ export function register(server: McpServer, client: TrueNASClient): void {
       id: z.number().describe("Pool ID"),
       cascade: z.boolean().describe("Stop services using the pool"),
       destroy: z.boolean().describe("Destroy data on the pool (DANGEROUS)"),
+      acknowledge_consumers: z
+        .boolean()
+        .optional()
+        .describe("Affirms that the dependencies named in the in-use refusal are known and accepted"),
       confirm: z.boolean().describe("Must be true to confirm this destructive operation"),
     },
-    async ({ id, cascade, destroy, confirm }) => {
+    async ({ id, cascade, destroy, confirm, acknowledge_consumers }) => {
       if (!confirm) {
         return {
           content: [{ type: "text", text: "Operation not confirmed. Set confirm to true to proceed." }],
         };
       }
+
+      // Exporting a pool takes every dataset on it out from under everything
+      // that was using any of them at once, so this is the single widest
+      // blast radius in the action set. `cascade: true` tells the middleware
+      // to stop the services it knows about — which is not the same as the
+      // operator knowing WHICH services those were, and it is the list, not
+      // the stopping, that this refusal exists to put in front of somebody.
+      if (acknowledge_consumers !== true) {
+        const report = await poolConsumers(client, id, `pool ${id}`);
+        if (isInUse(report)) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: consumerRefusal({
+                  action: "export",
+                  target: String(id),
+                  what: "pool",
+                  report,
+                  ackParam: "acknowledge_consumers",
+                  consequence: [
+                    `This call was made with cascade: ${String(cascade)} and destroy: ${String(destroy)}.`,
+                    ...(destroy
+                      ? [
+                          "⚠ destroy: true DESTROYS THE DATA on the pool. Every dependency above loses",
+                          "its backing store permanently, and no snapshot on this pool survives to roll",
+                          "back to, because the snapshots are on the pool being destroyed.",
+                        ]
+                      : [
+                          "The data survives an export and the pool can be re-imported, but every",
+                          "dependency above breaks for as long as it is gone — and a dependency whose",
+                          "configuration is recreated meanwhile may not reattach cleanly on re-import.",
+                        ]),
+                    ...(cascade
+                      ? [
+                          "cascade: true will stop the services the middleware knows about. It does not",
+                          "tell anyone which ones those were; that is what the list above is for.",
+                        ]
+                      : [
+                          "cascade: false means the export will FAIL or leave things broken while those",
+                          "services still hold the pool.",
+                        ]),
+                  ],
+                }),
+              },
+            ],
+          };
+        }
+      }
+
       const result = describeAsyncJob(await client.call("pool.export", [id, { cascade, destroy }]));
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     },
@@ -503,9 +564,13 @@ export function register(server: McpServer, client: TrueNASClient): void {
         .boolean()
         .optional()
         .describe("Affirms that destroying the target's snapshots is intended; the refusal reports the count"),
+      acknowledge_consumers: z
+        .boolean()
+        .optional()
+        .describe("Affirms that the dependencies named in the in-use refusal are known and accepted"),
       confirm: z.boolean().describe("Must be true to confirm this destructive operation"),
     },
-    async ({ id, recursive, force, confirm, acknowledge_snapshot_destruction }) => {
+    async ({ id, recursive, force, confirm, acknowledge_snapshot_destruction, acknowledge_consumers }) => {
       if (!confirm) {
         return {
           content: [{ type: "text", text: "Operation not confirmed. Set confirm to true to proceed." }],
@@ -524,6 +589,47 @@ export function register(server: McpServer, client: TrueNASClient): void {
       // description. Deriving "is a root" from the name means there is no list
       // to maintain.
       const isPoolRoot = !dataset.includes("/");
+
+      // ── In-use check, BEFORE the recursive-snapshot trap below ───────────
+      //
+      // Order matters and is deliberate. The snapshot check is about what this
+      // flag does to the target; this one is about what the target's
+      // disappearance does to everything else. A caller who has not yet been
+      // told an SMB share is exporting this dataset should not be reasoning
+      // about snapshot semantics first.
+      if (acknowledge_consumers !== true) {
+        const report = await datasetConsumers(client, dataset);
+        // Second, independent probe for iSCSI — see zvolIscsiConsumers.
+        const iscsi = await zvolIscsiConsumers(client, dataset);
+        report.attachments.push(...iscsi.attachments);
+        report.unavailable.push(...iscsi.unavailable);
+
+        if (isInUse(report)) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: consumerRefusal({
+                  action: "deletion",
+                  target: dataset,
+                  what: "dataset",
+                  report,
+                  ackParam: "acknowledge_consumers",
+                  consequence: [
+                    "Deleting this dataset does not ask any of those dependants first. A share keeps",
+                    "exporting a path that no longer resolves, a VM loses its backing store while",
+                    "running, and a periodic task keeps firing against a dataset that is gone.",
+                    "",
+                    "⚠ The dependency list covers this dataset AND its descendants — measured: asking",
+                    "about a parent reported a child's periodic task. That is intended here, since",
+                    "deleting a parent takes the children with it.",
+                  ],
+                }),
+              },
+            ],
+          };
+        }
+      }
 
       if (recursive === true && !isPoolRoot && acknowledge_snapshot_destruction !== true) {
         // Server-side filter: the dataset filter MUST go to the server (see
@@ -840,14 +946,61 @@ export function register(server: McpServer, client: TrueNASClient): void {
       recursive: z.boolean().optional().describe("Destroy later snapshots and clones"),
       recursive_clones: z.boolean().optional().describe("Destroy clones of later snapshots"),
       force: z.boolean().optional().describe("Force unmount of clones"),
+      acknowledge_consumers: z
+        .boolean()
+        .optional()
+        .describe("Affirms that the dependencies named in the in-use refusal are known and accepted"),
       confirm: z.boolean().describe("Must be true to confirm this destructive operation"),
     },
-    async ({ id, recursive, recursive_clones, force, confirm }) => {
+    async ({ id, recursive, recursive_clones, force, confirm, acknowledge_consumers }) => {
       if (!confirm) {
         return {
           content: [{ type: "text", text: "Operation not confirmed. Set confirm to true to proceed." }],
         };
       }
+
+      // A rollback discards every write made since the snapshot. Nothing is
+      // deleted by name, which is exactly why it is worth a live check: the
+      // dataset stays, the share stays, the VM stays — and the bytes
+      // underneath them all move backwards in time while they are open.
+      // Derive the dataset from the snapshot id rather than asking for it
+      // twice: `pool/dataset@snapshot`.
+      const datasetPart = id.split("@")[0];
+      if (acknowledge_consumers !== true && datasetPart.length > 0) {
+        const dataset = validateDatasetName(datasetPart);
+        const report = await datasetConsumers(client, dataset);
+        if (isInUse(report)) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: consumerRefusal({
+                  action: "rollback",
+                  target: id,
+                  what: "snapshot of dataset",
+                  report,
+                  ackParam: "acknowledge_consumers",
+                  consequence: [
+                    `Rolling back to "${id}" discards EVERY write to "${dataset}" made since that`,
+                    "snapshot was taken. The dependants above are not asked and are not stopped:",
+                    "a running VM or an open share sees its filesystem replaced underneath it, which",
+                    "is a different and worse failure than losing access to it.",
+                    ...(recursive === true || recursive_clones === true
+                      ? [
+                          "",
+                          "⚠ This call also sets recursive/recursive_clones, which destroys snapshots",
+                          "taken AFTER this one — so the state being discarded cannot be recovered by",
+                          "rolling forward again.",
+                        ]
+                      : []),
+                  ],
+                }),
+              },
+            ],
+          };
+        }
+      }
+
       const options: Record<string, unknown> = {};
       if (recursive !== undefined) options.recursive = recursive;
       if (recursive_clones !== undefined) options.recursive_clones = recursive_clones;
