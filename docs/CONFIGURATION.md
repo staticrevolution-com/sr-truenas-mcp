@@ -142,6 +142,85 @@ catches misconfigurations at startup rather than at the first MCP
 call. Set this only when TrueNAS may legitimately be unreachable at
 MCP startup (lab environments, intermittent VPN, etc.).
 
+### `TRUENAS_READ_ONLY` / `--read-only`
+
+Default: unset (the full surface is registered).
+
+```
+TRUENAS_READ_ONLY=1
+# or
+sr-truenas-mcp --read-only
+```
+
+Registers **only tier 3 actions** — reads and safe queries. Every tier 1
+and tier 2 action is dropped at startup, the same way tier 0 actions
+always are, and is therefore not merely refused but **absent**: it does
+not appear in `list_categories`, in a category listing, or in detail
+mode, and no `confirm`, `reason` or retry reaches it.
+
+Dropping at registration rather than checking at dispatch is the whole
+design. A dispatch-time check still advertises the action, so a model
+discovers `dataset_delete`, plans a sequence around it, and finds out on
+the attempt that it was never available. Removing it at startup means the
+model never plans the write in the first place.
+
+**What it is not:** a per-caller policy engine. The flag is a property of
+the process, chosen by whoever started it, and every client of that
+process sees the identical surface. Giving *one* agent a narrower surface
+than another is the gateway's job, through per-token RBAC — which can
+fence a single dispatcher action by argument, and is enforced identically
+on `tools/list` and `tools/call`.
+
+There is deliberately **no way to turn it off** from the other side: no
+`--read-write` flag, and no env value that overrides the flag. A safety
+switch with an off switch beside it is one that an argument-order mistake
+can disable, and the recovery from "I meant to start read-only" should be
+a restart rather than a surprise write.
+
+#### ⚠ Pair it with a READONLY_ADMIN API key
+
+**Read-only mode constrains this server. It does not constrain the
+credential the server holds.** A read-only process still carries an API
+key that can wipe a pool, and anything else on the host that can read
+that key — another process, a stray config dump, a different MCP server
+sharing the environment — is unaffected by the flag.
+
+For a deployment that should be unable to write at all, use both:
+
+1. In TrueNAS, create a **local user whose role is `READONLY_ADMIN`**
+   (Credentials → Users, or an existing account with that role), then
+   generate the API key under that user: Credentials → API Keys → Add,
+   owned by the read-only account.
+2. Start this server with `--read-only` (or `TRUENAS_READ_ONLY=1`) using
+   that key.
+
+The two controls fail in opposite directions, which is the point. The
+flag removes the actions, so nothing is offered that cannot be done; the
+key removes the authority, so a mistake in the flag's wiring still cannot
+change anything. Either alone leaves one half of the hole open.
+
+⚠ A `READONLY_ADMIN` key will make some **tier 3** actions fail too, with
+a middleware permission error rather than a gate message — reads that
+TrueNAS itself treats as privileged, the audit log among them. That is
+the key's doing, not this server's, and the error text comes from
+middlewared. Expect it, and do not read it as a bug here.
+
+#### Verifying it took effect
+
+The server announces read-only mode on stderr at startup, and the
+category listing states it, including how many actions were withheld:
+
+```
+READ-ONLY MODE is active. <N> state-changing actions were withheld at
+startup and cannot be executed by this process …
+```
+
+The MCP tool annotations change too: `readOnlyHint: true` and
+`destructiveHint: false`, with the title `TrueNAS SCALE Manager
+(read-only)`. A gateway that filters a backend's tools by annotation can
+use that directly — a read-only deployment that kept announcing itself
+destructive would be invisible to the policy meant to admit it.
+
 ## Configuration via MCP client
 
 The recommended pattern is to put environment variables into the MCP

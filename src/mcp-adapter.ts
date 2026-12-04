@@ -29,6 +29,28 @@ export const TRUENAS_TOOL_ANNOTATIONS = {
   openWorldHint: true,
 } as const;
 
+/**
+ * Annotations for a READ-ONLY process.
+ *
+ * In read-only mode the write surface does not exist in this process — tiers
+ * 1 and 2 are dropped at registration — so `destructiveHint: true` would be
+ * a false statement about the tool, not a cautious one. It matters beyond
+ * cosmetics: an MCP gateway can filter a backend's tools BY these annotations,
+ * so a read-only deployment that keeps announcing itself destructive is
+ * invisible to exactly the policy that should be letting it through.
+ */
+export const TRUENAS_TOOL_ANNOTATIONS_READ_ONLY = {
+  title: "TrueNAS SCALE Manager (read-only)",
+  readOnlyHint: true,
+  destructiveHint: false,
+  openWorldHint: true,
+} as const;
+
+/** The annotation set that describes a registry as it was actually built. */
+export function annotationsFor(readOnly: boolean) {
+  return readOnly ? TRUENAS_TOOL_ANNOTATIONS_READ_ONLY : TRUENAS_TOOL_ANNOTATIONS;
+}
+
 const TRUENAS_TOOL_DESCRIPTION = `Manage your TrueNAS SCALE system. Safety-tiered actions organized in categories.
 
 Usage:
@@ -228,11 +250,20 @@ export function createMcpServer(init: McpServerInit): McpServer {
     description: init.description,
   });
 
+  // The description and the annotations both have to describe the registry
+  // that was actually built, not the one the source assumes: a read-only
+  // process whose tool still says "some actions require confirm" is inviting
+  // a caller to plan a write it will never be allowed to make.
+  const readOnly = init.registry.readOnly;
+  const description = readOnly
+    ? `${TRUENAS_TOOL_DESCRIPTION}\n\nREAD-ONLY MODE: this server was started read-only. Every state-changing action (tiers 1 and 2) was withheld at startup and is not callable through this process — only non-destructive actions are registered. Nothing a caller supplies changes that.`
+    : TRUENAS_TOOL_DESCRIPTION;
+
   server.tool(
     "truenas",
-    TRUENAS_TOOL_DESCRIPTION,
+    description,
     TRUENAS_TOOL_SCHEMA,
-    TRUENAS_TOOL_ANNOTATIONS,
+    annotationsFor(readOnly),
     async (args) => dispatch(init.registry, args as TrueNASToolArgs),
   );
 

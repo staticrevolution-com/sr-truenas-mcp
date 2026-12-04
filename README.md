@@ -153,7 +153,9 @@ human-first server:
   per-caller policy engine here, deliberately — a tier is a property of
   the action, not of who asked. Narrowing *which* agent may run *what*
   belongs to the gateway's per-token RBAC, whose default-deny grants can
-  fence a single dispatcher action by argument.
+  fence a single dispatcher action by argument. Where a whole deployment
+  should hold no write surface at all, [`--read-only`](#read-only-mode)
+  removes it at startup.
 
 **Human co-use is not a separate mode; it is how tier 1 is handled
 honestly.** An agent acting within its tiers needs no human. An agent
@@ -202,9 +204,24 @@ Three required environment variables:
 | `TRUENAS_API_KEY` | `1-...` | Generated in TrueNAS UI: User → API Keys → Add. Key needs admin scope for the actions you intend to run |
 | `TRUENAS_VERIFY_SSL` | `false` | Set `false` for self-signed certs (most home installs); leave unset/true for properly issued certs |
 
-Optional: `TRUENAS_LOG_LEVEL`, `TRUENAS_KEEPALIVE_INTERVAL_MS`,
-`TRUENAS_SKIP_PREFLIGHT`. Full reference at
-[`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
+Optional: `TRUENAS_READ_ONLY`, `TRUENAS_LOG_LEVEL`,
+`TRUENAS_KEEPALIVE_INTERVAL_MS`, `TRUENAS_SKIP_PREFLIGHT`. Full reference
+at [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
+
+### Read-only mode
+
+`--read-only` (or `TRUENAS_READ_ONLY=1`) registers **only tier 3 actions**.
+Every tier 1 and tier 2 action is dropped at startup rather than refused at
+dispatch, so it is absent from discovery entirely — a model never plans a
+write it will not be allowed to make. A call to a withheld action is refused
+as *withheld*, never as *unknown*, so a caller cannot conclude the server
+lacks the capability. The flag is a property of the process, not of the
+caller, and it cannot be turned off from the other side.
+
+⚠ It constrains this server, not the API key the server holds. For a
+deployment that genuinely cannot write, pair it with a TrueNAS API key owned
+by a `READONLY_ADMIN` account — details in
+[`docs/CONFIGURATION.md`](docs/CONFIGURATION.md#truenas_read_only----read-only).
 
 ### Tested versions
 
@@ -437,7 +454,7 @@ Short version (full detail in [`COMPARISON.md`](COMPARISON.md)):
 | **ZFS dataset ops** | Full CRUD + snapshots | Full CRUD + snapshots | `create_dataset` and `query_datasets` only |
 | **Safety model** | 4-tier, centralized | Per-handler `confirm` | Dry-run preview |
 | **Response filtering** | Centralized 3-layer | None | Per-handler hand-crafted masking |
-| **Tests / CI** | Vitest, **27 test files** / yes | 0 / no | 27 / yes |
+| **Tests / CI** | Vitest, **28 test files** / yes | 0 / no | 27 / yes |
 | **License** | PolyForm-NC 1.0.0 | MIT | GPL-3.0 |
 | **Status** | v1.6.1 | Single-shot publication (2 commits) | "Research Preview" |
 
@@ -571,7 +588,7 @@ architectural patterns that satisfy those requirements (the four-tier
 classification, registry-layer enforcement, post-call layered response
 filter) were developed collaboratively with AI tooling (Claude Code).
 Code was reviewed at the architectural and behavioral level rather
-than line-by-line; the test suite (**27 test files**), the
+than line-by-line; the test suite (**28 test files**), the
 fail-closed registration gate, and the doc-sync CI gate exist partly
 to compensate for that review model. Architectural and behavioral
 correctness has been verified; mechanical line-level review of every
