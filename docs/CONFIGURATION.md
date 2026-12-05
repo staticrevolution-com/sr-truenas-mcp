@@ -221,6 +221,59 @@ The MCP tool annotations change too: `readOnlyHint: true` and
 use that directly — a read-only deployment that kept announcing itself
 destructive would be invisible to the policy meant to admit it.
 
+### Human approval (elicitation)
+
+Nothing to configure here — this section exists because the behaviour depends
+on the **client**, and an operator debugging "why wasn't I asked?" needs to
+know where to look.
+
+When a destructive action is called without a confirmation, and the connected
+client has advertised that it can collect input from a person, this server
+sends an MCP `elicitation/create` request carrying the **same warning text** the
+two-call handshake would have returned, plus a form: approve yes/no, and for a
+tier 1 action a reason. Three outcomes:
+
+| Outcome | What happens |
+|---|---|
+| A person approves | The action runs. The result records that the approval came from an elicitation prompt rather than a tool argument, with the reason given |
+| A person declines, or dismisses the prompt | **DECLINED.** The action does not run, and the message says explicitly not to retry it with `confirm: true` |
+| No person reachable — not advertised, client errors, or no answer within two minutes | The warning text comes back and the existing two-call handshake applies, unchanged |
+
+🔑 **Elicitation is an addition, never a precondition.** The third row is the
+pre-existing behaviour, and it is what every unattended agent gets. Nothing in
+this path can block on a human who is not there: the request carries a
+**two-minute timeout**, because a gateway can advertise elicitation on behalf
+of a session nobody is watching, and a hung destructive call is worse than a
+refused one — the caller cannot tell it apart from a slow one.
+
+#### When you will and will not be asked
+
+- **You will not be asked if the call already carried `confirm: true`.** An
+  agent that supplies a confirmation has been through whatever approval its own
+  operator requires; prompting a second person would be a new gate, not a
+  fallback.
+- **You will not be asked for a tier 3 action.** There is no gate to satisfy.
+- **The client must advertise `elicitation.form`.** That is the capability flag
+  the MCP SDK itself requires; a client advertising the older bare
+  `elicitation: {}` does not satisfy it and gets the handshake. This server
+  makes the same check the SDK makes rather than guessing at spec revisions,
+  and any error from the attempt falls through to the handshake as well.
+- **Through a federating gateway, the gateway has to relay it.** A gateway that
+  does not forward server→client requests cannot carry an elicitation, and this
+  server will see no capability and use the handshake. A gateway that does
+  relay them usually has a switch for it — in `sr-mcp-gateway` that is
+  `MCP_INTERACTIVE_SESSIONS`, off by default — and the switch being on means
+  the channel exists, not that a human is at the other end of it. That is why
+  the timeout above is not optional.
+
+#### Why a declined prompt is phrased so firmly
+
+The refusal says, in those words, not to retry and not to re-send with
+`confirm: true`. The failure it guards against is specific and plausible: a
+model reads a refusal, notices that `confirm: true` is what the tier gate asks
+for, supplies it, and so substitutes its own judgement for the answer a person
+just gave. A decline is a decision; an unavailable approver is not.
+
 ## Configuration via MCP client
 
 The recommended pattern is to put environment variables into the MCP

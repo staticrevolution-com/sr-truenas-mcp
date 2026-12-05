@@ -152,7 +152,10 @@ human-first server:
   also carries the live state it was issued against and a `confirm_token`
   bound to it, so an approval that travelled through a human — and took
   minutes doing it — can be checked against the state it was actually
-  given for.
+  given for. And where the client *can* reach a person, the server asks
+  them directly through MCP elicitation rather than hoping the warning was
+  relayed — see
+  [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md#human-approval-elicitation).
 - **Authorization is expected to live outside this server.** There is no
   per-caller policy engine here, deliberately — a tier is a property of
   the action, not of who asked. Narrowing *which* agent may run *what*
@@ -458,7 +461,7 @@ Short version (full detail in [`COMPARISON.md`](COMPARISON.md)):
 | **ZFS dataset ops** | Full CRUD + snapshots | Full CRUD + snapshots | `create_dataset` and `query_datasets` only |
 | **Safety model** | 4-tier, centralized | Per-handler `confirm` | Dry-run preview |
 | **Response filtering** | Centralized 3-layer | None | Per-handler hand-crafted masking |
-| **Tests / CI** | Vitest, **30 test files** / yes | 0 / no | 27 / yes |
+| **Tests / CI** | Vitest, **31 test files** / yes | 0 / no | 27 / yes |
 | **License** | PolyForm-NC 1.0.0 | MIT | GPL-3.0 |
 | **Status** | v1.6.1 | Single-shot publication (2 commits) | "Research Preview" |
 
@@ -592,7 +595,7 @@ architectural patterns that satisfy those requirements (the four-tier
 classification, registry-layer enforcement, post-call layered response
 filter) were developed collaboratively with AI tooling (Claude Code).
 Code was reviewed at the architectural and behavioral level rather
-than line-by-line; the test suite (**30 test files**), the
+than line-by-line; the test suite (**31 test files**), the
 fail-closed registration gate, and the doc-sync CI gate exist partly
 to compensate for that review model. Architectural and behavioral
 correctness has been verified; mechanical line-level review of every

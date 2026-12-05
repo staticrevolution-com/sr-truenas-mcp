@@ -60,6 +60,7 @@ Single MCP tool (`truenas`) with hierarchical discovery: 278 active actions acro
 - Tier 0 actions silently dropped at registration (never discoverable)
 - Read-only mode (`--read-only` / `TRUENAS_READ_ONLY`) drops tiers 1 and 2 at registration too; a call to a withheld action is refused as *withheld*, never as *unknown*, so a caller cannot conclude the server lacks the capability
 - Tier 1/2 return detailed warnings with two-call confirmation flow
+- Where the client advertises `elicitation.form`, an unconfirmed tier 1/2 call asks a person through MCP elicitation with the **same** warning text, and executes on approval. ⚠ Elicitation is an ADDITION, never a precondition: no capability, an error, or no answer within 2 minutes all fall back to the handshake. A DECLINE does not — it refuses and tells the caller not to re-send with `confirm: true`. An already-confirmed call never prompts
 - For `dataset_delete`, `pool_export`, `snapshot_rollback` and `disk_wipe`, the warning also prints the live state and a `confirm_token` bound to it (dataset `creation`, disk `serial`, pool `guid`, newest snapshot `createtxg`, dependants). Presenting the token on the confirming call re-reads the state and annotates the result if it moved. ⚠ Warn-only: drift does NOT refuse — `FAIL_CLOSED_ON_DRIFT` in `src/confirmation.ts` is the single flip, read in exactly one place
 - Fail-closed: unclassified actions rejected at registration
 - Runtime Zod validation wraps every handler
@@ -76,6 +77,7 @@ Single MCP tool (`truenas`) with hierarchical discovery: 278 active actions acro
 | `src/client.ts` | WebSocket JSON-RPC 2.0 client (DDP handshake, multiplexing, reconnect) |
 | `src/safety.ts` | Tier classification map (pure data, every action -> tier) |
 | `src/validation.ts` | Path validation (`/mnt/` prefix, no traversal) + dataset-name validation (`validateDatasetName`) |
+| `src/approval.ts` | Human approval shape (`Approver`), the 2-minute elicitation timeout, and the decline-vs-unavailable distinction. SDK-free; the elicitation implementation lives in `mcp-adapter.ts` |
 | `src/confirmation.ts` | State-bound approval tokens — issue/verify/describe drift. ⚠ WARN-ONLY: drift annotates, it does not refuse. `FAIL_CLOSED_ON_DRIFT` is the one-constant flip |
 | `src/fingerprints.ts` | Which live facts an approval binds to, per action (4 hooks). ⚠ `FINGERPRINTED_ACTIONS` is asserted against the switch that decides, not trusted |
 | `src/consumers.ts` | Live in-use probes — what depends on a dataset/pool/disk, asked of the middleware's own registry. Drives the refusals in `dataset_delete`, `pool_export`, `snapshot_rollback`, `disk_wipe`. ⚠ Fails CLOSED: a probe that errors counts as in use |
