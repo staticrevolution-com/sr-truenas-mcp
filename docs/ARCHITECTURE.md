@@ -348,11 +348,12 @@ as defense in depth; they are not the primary gate.
 ### Why the server asks a person when it can, and never waits for one
 
 The handshake's unexamined assumption, now stated: the design trusts that the
-warning text reaches a human before `confirm: true` comes back. For an
-unattended agent that is the only option available. For a client with a user in
-front of it, MCP has a channel built for the job, and not using it meant the
-most careful part of the safety story was the part this server had no control
-over.
+warning text reaches a human before `confirm: true` comes back. For a call that
+arrives with nobody reading — a scripted client, a scheduled job, a gateway
+relaying on behalf of a token — that is the only option available. For a client
+with a user in front of it, MCP has a channel built for the job, and not using
+it meant the most careful part of the safety story was the part this server had
+no control over.
 
 An unconfirmed tier 1/2 call now takes one of three exits:
 
@@ -364,8 +365,9 @@ An unconfirmed tier 1/2 call now takes one of three exits:
    handshake, byte for byte as before.
 
 🔑 **Exit 3 is the pre-existing behaviour, and it is the one that makes this
-safe to add to an agent-first server.** A client that cannot elicit, one that
-claims it can and errors, and one that never answers all arrive there. The
+safe to add at all.** A client that cannot elicit, one that claims it can and
+errors, and one that never answers all arrive there — so adding a human
+approval path cannot take away the one that works without a human. The
 elicitation carries a **two-minute timeout** for the case that matters: a
 gateway can advertise the capability for a session nobody is watching, so an
 unbounded wait would convert a tool call into a hang — and a hung destructive
