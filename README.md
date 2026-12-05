@@ -247,6 +247,15 @@ version-support range this project cannot verify is not one it will claim.
 actually running; the TrueNAS major matters, because API behaviour differs
 across them.
 
+There is now one instrument that can widen this claim rather than argue it:
+`.github/workflows/integration-readonly.yml`, a **manually dispatched**
+read-only check that runs the server against a real TrueNAS on a self-hosted
+runner, exercises 18 tier-3 reads, and asserts that the destructive surface is
+absent. It is manual by design, logs no response bodies, and passes when no
+credential is configured — so it is evidence an operator can gather on their
+own hardware, not a merge gate. Running it against a release this project has
+not touched is exactly what it would take to add that release above.
+
 ---
 
 ## Architecture
@@ -461,7 +470,7 @@ Short version (full detail in [`COMPARISON.md`](COMPARISON.md)):
 | **ZFS dataset ops** | Full CRUD + snapshots | Full CRUD + snapshots | `create_dataset` and `query_datasets` only |
 | **Safety model** | 4-tier, centralized | Per-handler `confirm` | Dry-run preview |
 | **Response filtering** | Centralized 3-layer | None | Per-handler hand-crafted masking |
-| **Tests / CI** | Vitest, **31 test files** / yes | 0 / no | 27 / yes |
+| **Tests / CI** | Vitest, **32 test files** / yes | 0 / no | 27 / yes |
 | **License** | PolyForm-NC 1.0.0 | MIT | GPL-3.0 |
 | **Status** | v1.6.1 | Single-shot publication (2 commits) | "Research Preview" |
 
@@ -595,7 +604,7 @@ architectural patterns that satisfy those requirements (the four-tier
 classification, registry-layer enforcement, post-call layered response
 filter) were developed collaboratively with AI tooling (Claude Code).
 Code was reviewed at the architectural and behavioral level rather
-than line-by-line; the test suite (**31 test files**), the
+than line-by-line; the test suite (**32 test files**), the
 fail-closed registration gate, and the doc-sync CI gate exist partly
 to compensate for that review model. Architectural and behavioral
 correctness has been verified; mechanical line-level review of every
