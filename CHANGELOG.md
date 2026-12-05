@@ -9,6 +9,117 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Nothing yet.
 
+## [1.7.0] — 2026-12-05
+
+The safety release. Six mechanisms that each refuse something the server used
+to allow, plus a positioning correction and a hand-run check against real
+hardware. Nothing in it changes how an already-correct call behaves: every
+addition is a refusal path, a warning that carries more evidence, or an
+opt-in mode.
+
+### Added
+
+- **A read-only mode** (#72). `--read-only` / `TRUENAS_READ_ONLY=1` drops
+  tiers 1 and 2 **at registration**, exactly as tier 0 has always been
+  dropped, leaving 163 of 278 actions registered. A write is therefore
+  *absent* rather than refused at dispatch — and a call to a withheld action
+  is refused as **withheld**, never as *unknown*, because an agent told an
+  action does not exist concludes the server lacks the capability. Tool
+  annotations flip to `readOnlyHint: true` so a gateway's annotation filter
+  can admit the whole surface. There is deliberately no way to turn it back
+  off at runtime.
+- **Live in-use refusals on the four widest-blast-radius actions** (#73).
+  `dataset_delete`, `pool_export`, `snapshot_rollback` and `disk_wipe` now
+  ask the middleware's own registry what depends on the target
+  (`pool.dataset.attachments` / `pool.attachments` / `*.processes`, plus a
+  direct `iscsi.extent.query`, and `pool.get_disks` / `boot.get_disks` for a
+  disk), name every dependant, and require `acknowledge_consumers` — or
+  `acknowledge_pool_member` for a disk — on top of `confirm`. It **fails
+  closed**: a probe that errors counts as in use, because an empty consumer
+  list and an unanswered question look identical. An *absent* target is not a
+  failed probe, so a typo is still ENOENT rather than an in-use refusal.
+  Process command lines are never reported — free text can carry a credential
+  and a field-name filter cannot redact one. `disk_wipe` additionally refuses
+  a boot-pool member, which nothing checked before.
+- **State-bound confirmation tokens** (#74). For `dataset_delete`,
+  `pool_export`, `snapshot_rollback` and `disk_wipe` the warning now prints
+  the live state it was issued against and a `confirm_token` bound to it —
+  dataset `creation` (because the same name is not the same dataset), disk
+  `serial`, pool `guid`, the newest snapshot's `createtxg`, and the dependant
+  set. Presenting the token on the confirming call re-reads the state and
+  annotates the result if it moved. ⚠ **Warn-only:** drift annotates, it does
+  not refuse. `FAIL_CLOSED_ON_DRIFT` in `src/confirmation.ts` is the single
+  flip, read in exactly one place, and it ships `false`.
+- **Human approval through MCP elicitation** (#75). Where the client
+  advertises `elicitation.form`, an unconfirmed tier 1 or tier 2 call asks a
+  person directly, with the **same** warning text the handshake returns, and
+  executes on approval without `confirm` ever being supplied. ⚠ Elicitation
+  is an **addition, never a precondition**: no capability, an error, or no
+  answer within two minutes all fall back to the existing handshake. A
+  *decline* does not — it refuses, and says explicitly not to re-send the
+  call with `confirm: true`. An already-confirmed call never prompts, and a
+  tier 3 action never does.
+- **Value-level scrubbing and a response cap** (#78). Credential-shaped
+  literals are scrubbed from every string leaf **and** from non-JSON text,
+  which middleware errors used to pass through verbatim. Known formats only:
+  measured against 6.2 MB of real read output, a hex-32 rule fires 51 times
+  and a base64-40 rule 500 times on image digests and internal ids, so there
+  is no entropy or length heuristic — with one length-shaped exception, the
+  TrueNAS API key, named in a test. `TRUENAS_MAX_RESPONSE_BYTES` (default
+  256 KiB, `0` disables) **withholds** an over-cap response rather than
+  truncating it, because truncated JSON can parse as something smaller that
+  looks complete. ⚠ Scrubbing runs *before* the cap: cutting first would
+  leave a credential straddling the cut unmatched. `filesystem_get` is
+  exempt, since its caller sets `max_bytes`.
+- **A manually dispatched read-only check against a real TrueNAS** (#76).
+  `.github/workflows/integration-readonly.yml` plus
+  `scripts/integration-readonly.mjs`: 23 checks — the read-only fence, with
+  four destructive actions asserted **absent**, and 18 tier-3 reads with
+  shape assertions. ⚠ Read-only twice over by design: the server runs with
+  `TRUENAS_READ_ONLY=1` *and* the key is expected to be a `READONLY_ADMIN`
+  one, so the two fail in opposite directions. It logs no response bodies and
+  caps error text at 200 characters, because this repository and its Actions
+  logs are public. Manual dispatch only, never referenced by `ci.yml`, and it
+  passes when no credential is configured.
+- **A hand-run capture tool for transient ARC events** (#83).
+  `scripts/arc-capture.mjs` samples the reporting ARC series on demand so a
+  short-lived event can be caught at all. Nothing is scheduled, and nothing
+  about it is wired into CI.
+
+### Changed
+
+- **The positioning is corrected: this is an MCP server, not an unattended
+  agent** (#79). The operator is a TrueNAS administrator working through an
+  AI client; "unattended" is a **calling pattern**, not the product and not
+  the buyer. The three design choices that follow are unchanged — tier 0 is
+  not registered, the handshake needs no interactive client, authorization is
+  expected to live outside this server — but they are now justified by *no
+  safety property depending on whether a person is present*, rather than by a
+  robot being the customer. `README.md`, `docs/ARCHITECTURE.md` and
+  `docs/CONFIGURATION.md` are rewritten accordingly.
+- **The roadmap's ARC entry names what is NOT reachable** (#77). There is no
+  middleware path to `arcstats` or the kernel log: the reporting surface has
+  no ARC class breakdown, and `filesystem_get` is fenced to `/mnt/`, so
+  procfs is unreachable. The entry now says so, and a test asserts the
+  reporting actions it cites are still registered and still tier 3. The VM
+  serial console item is parked with its reason.
+
+### Security
+
+- A `confirm_token` remains a **correctness aid, not an authorization
+  control** — a caller that does not want its approval bound to live state
+  simply omits it. The signature exists so that a tampered or foreign token
+  is *reported*; the key is random per process and never persisted, so a
+  token does not survive a restart, deliberately, because the state it
+  described cannot be vouched for afterwards.
+- ⚠ A declined elicitation is enforced in **prose only**. Measured during
+  this release: a caller that re-sends the same call with `confirm: true`
+  never reaches the elicitation block at all, so the decline is never
+  consulted and the result is indistinguishable from a legitimate approval.
+  `declinedText` says not to; nothing stops it. Recorded here rather than
+  fixed, because binding a decline to the `(action, params, state)`
+  fingerprint is a design decision about token polarity.
+
 ## [1.6.1] — 2026-12-02
 
 ### Security
