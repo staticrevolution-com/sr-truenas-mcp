@@ -61,6 +61,8 @@ Usage:
 
 Safety tiers: some actions require confirm: true (tier 2) or confirm + reason (tier 1). Discovery output marks destructive actions with [destructive: ...] tags.
 
+A warning for one of the widest-blast-radius actions also prints the live state it was issued against and a confirm_token. Passing that token back with the confirmation binds the approval to that state: if the system changed in between, the result names what changed. It never blocks execution; omitting it only means nobody is told.
+
 Parameter descriptions in the default listing are capped; one ending [+] is cut short. Re-read it with detail: true before relying on it — several carry safety caveats that do not fit the cap.
 
 Tool-level annotation: destructiveHint: true. The annotation is coarse — most actions are read-only — but at least one action in this tool can modify or destroy data. Per-action destructiveness is shown in the discovery output.
@@ -104,6 +106,12 @@ const TRUENAS_TOOL_SCHEMA = {
     .describe(
       "Required for destructive actions: set true to approve execution (tier 2), or true alongside 'reason' (tier 1). May also be supplied inside 'params'; this top-level field is the preferred channel.",
     ),
+  confirm_token: z
+    .string()
+    .optional()
+    .describe(
+      "Optional: the confirm_token printed in this action's warning. It binds the approval to the state the warning showed, so if the system moved on in between, the result says what changed. Omitting it never prevents execution.",
+    ),
 };
 
 export interface McpServerInit {
@@ -130,6 +138,7 @@ export interface TrueNASToolArgs {
   params?: Record<string, unknown>;
   reason?: string;
   confirm?: boolean;
+  confirm_token?: string;
   detail?: boolean;
 }
 
@@ -161,7 +170,7 @@ export async function dispatch(
   registry: ToolRegistry,
   args: TrueNASToolArgs,
 ): Promise<McpToolResult> {
-  const { category, action, params, reason, confirm, detail } = args;
+  const { category, action, params, reason, confirm, confirm_token, detail } = args;
 
   // ── The detail/execute gate ───────────────────────────────────────────────
   //
@@ -184,6 +193,9 @@ export async function dispatch(
     if (params && Object.keys(params).length > 0) intent.push("params");
     if (confirm !== undefined) intent.push("confirm");
     if (reason !== undefined) intent.push("reason");
+    // A confirmation token exists only to execute something, so it is
+    // execution intent for the same reason confirm and reason are.
+    if (confirm_token !== undefined) intent.push("confirm_token");
 
     if (intent.length > 0) {
       return textResult(
@@ -224,6 +236,7 @@ export async function dispatch(
     // it then strips the flag before dispatch for handlers that don't
     // declare it, so it never leaks into the upstream payload.
     if (confirm !== undefined) actionParams.confirm = confirm;
+    if (confirm_token !== undefined) actionParams.confirm_token = confirm_token;
     const result = await registry.execute(category, action, actionParams);
 
     // If the handler returned an MCP-shaped response, pass it through

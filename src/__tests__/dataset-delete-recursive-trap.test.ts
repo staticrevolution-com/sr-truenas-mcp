@@ -386,7 +386,14 @@ describe("the surrounding gates are untouched", () => {
       }),
     );
     expect(text).toContain("HIGH-RISK");
-    expect(calls).toEqual([]);
+    // ⚠ This assertion was `calls).toEqual([])` until state-bound
+    // confirmation existed. The warning path now READS live state, because the
+    // state is what the approval is bound to — so the honest invariant is not
+    // "no calls" but "nothing that changes anything", which is what the gate
+    // was ever about.
+    expect(calls).not.toContain("pool.dataset.delete");
+    const mutating = calls.filter((m) => /\.(delete|create|update|export|rollback|wipe)$/.test(m));
+    expect(mutating).toEqual([]);
   });
 
   it("a malformed dataset name is rejected before any call is made", async () => {

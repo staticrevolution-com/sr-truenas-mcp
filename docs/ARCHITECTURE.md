@@ -72,6 +72,10 @@ src/
 ├── validation.ts     validateTrueNASPath, validateDatasetName
 ├── consumers.ts      Live in-use probes: what depends on a dataset,
 │                     a pool or a disk, asked of the system itself
+├── confirmation.ts   State-bound approval tokens — issue, verify,
+│                     describe a drift. Knows nothing about TrueNAS
+├── fingerprints.ts   Which live TrueNAS facts an approval binds to.
+│                     Knows nothing about tokens
 ├── filters.ts        filterSensitiveFields — 3-layer matcher
 ├── resources.ts      12 read-only MCP Resources (filtered)
 ├── logger.ts         JSON-line stderr logger, gated by env
@@ -338,6 +342,75 @@ registered set on every CI run. Drift is caught immediately.
 
 The 32 in-handler `confirm` checks that survived from upstream remain
 as defense in depth; they are not the primary gate.
+
+### Why an approval is bound to the state it was given against
+
+`confirm: true` is a boolean. It carries no information about *which* state was
+approved — and between the warning and the confirmation, the world moves. The
+warning describes a dataset with three snapshots and one SMB share; the
+approval comes back as a bare `true`; and in the meantime that dataset can have
+been destroyed and recreated under the same name. The approval is for a
+description and the execution is against whatever is there now. That is
+time-of-check to time-of-use, with ZFS datasets on the other end of it.
+
+A warning for one of the four fingerprinted actions now prints **the live state
+it was issued against** and a `confirm_token` that commits to those facts. When
+the confirming call presents the token, the state is read again and compared.
+
+⚠ **Warn-only, deliberately.** On a mismatch the action still runs, and the
+result is annotated with the facts that moved — `created: approved against
+"1780675968", now "1780999999"`. Starting fail-closed on a signal nobody has
+measured is how a gate gets a flag passed past it in its first week.
+`FAIL_CLOSED_ON_DRIFT` in `confirmation.ts` is the single constant that changes
+it, `driftShouldRefuse()` is read in exactly one place, and `describeVerdict()`
+already renders the refusal wording, so the fail-closed behaviour is reviewable
+before it is switched on. A test pins the constant to `false` so a flip is a
+visible change with a failing test attached.
+
+**Choosing the facts is the design.** The test applied to each one was "would a
+change here mean the approval was for something else?":
+
+- **A dataset's `creation` timestamp.** The fact most worth having, and the one
+  no boolean can see: same name, different dataset.
+- **A disk's `serial`.** Device names are assigned in discovery order, so the
+  `sdb` someone approved wiping is not necessarily the `sdb` that is there
+  after a reboot or a hot-swap.
+- **A pool's `guid`**, not its name or id — a pool can be exported and a
+  different one imported under the same name and id.
+- **The newest snapshot's `createtxg`**, so a periodic task firing between
+  approval and rollback is visible rather than silently rolled past.
+- Plus the dependant set and process count from `consumers.ts`, so the
+  approval is bound to the same dependency list the refusal would have shown.
+
+Four smaller decisions, each of which could have gone the other way:
+
+- **Every failure mode is distinguished.** `drift` (the world moved),
+  `mismatched` (this approval was for another action or other parameters),
+  `expired` (merely old), `unreadable` (malformed, tampered, or minted before a
+  restart). Collapsing them into "invalid token" would make the useful one —
+  drift, with the fields named — indistinguishable from a typo.
+- **An unreadable fact is recorded as `"unreadable"`, not omitted.** Omitting
+  it would make the token silently narrower than it looks, and a narrower token
+  reports fewer drifts without saying so.
+- **The annotation is a separate content block**, appended after filtering. The
+  handler's own block is usually JSON; a note spliced into it would corrupt the
+  JSON or be read as part of the response.
+- **An approval with no token is annotated as not state-bound** — but only for
+  an action that *has* a hook, where a token was offered and declined.
+  Everything else behaves exactly as before.
+
+⚠ **This is not a security boundary and must not be described as one.** A
+caller that does not want its approval bound to state simply omits the token,
+which is indistinguishable from the unhooked path. Signing exists so a tampered
+or foreign token is *reported* rather than believed; the signing key is random
+per process and never persisted, so a token does not survive a restart — which
+is the honest answer, since the state it described cannot be vouched for
+afterwards. The value here is correctness, not authorization.
+
+The state read happens **only** when a token is presented, so the common path
+pays nothing for a comparison nobody asked for. Layering is kept strict:
+`registry.ts` receives a `StateBinder` and still contains no TrueNAS client and
+no middleware method name.
 
 ### Why destructive actions ask the system what is using the target
 
