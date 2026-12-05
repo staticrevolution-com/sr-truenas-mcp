@@ -268,3 +268,88 @@ describe("Every artifact names the same Node major", () => {
     }
   });
 });
+
+/**
+ * Gates the claim `scripts/arc-capture.mjs` and `docs/TROUBLESHOOTING.md` both
+ * make about that script: that it is read-only *by construction*.
+ *
+ * A comment saying "this tool only reads" is a recorded fact with nothing
+ * checking it, and the script is a hand-run diagnostic — nobody reviews it on
+ * the way past, which is exactly when a convenient `pool.snapshot.delete` gets
+ * added to make a capture tidier. These tests re-derive the property from the
+ * script rather than restating it:
+ *
+ *   - every method it may call is on a list of reads, enumerated HERE so a new
+ *     entry in the script has to be matched by a deliberate edit in a test
+ *     file, and
+ *   - nothing reaches the client except through the one wrapper that enforces
+ *     the list.
+ */
+describe("arc-capture is read-only by construction", () => {
+  const script = read("scripts/arc-capture.mjs");
+
+  /** Methods a diagnostic capture may legitimately need. Reads only. */
+  const PERMITTED_READS = new Set([
+    "system.info",
+    "reporting.netdata_graphs",
+    "reporting.get_data",
+    "core.get_jobs",
+    "audit.query",
+  ]);
+
+  it("declares an ALLOWED_METHODS set holding nothing but reads", () => {
+    const block = script.match(/const ALLOWED_METHODS = new Set\(\[([\s\S]*?)\]\)/);
+    expect(block, "ALLOWED_METHODS not found — was the wrapper removed?").not.toBeNull();
+    const methods = [...block![1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    // A domain-specific impossibility: the script cannot work with no methods,
+    // so an empty match is a broken test, not a passing one.
+    expect(methods.length).toBeGreaterThan(0);
+    for (const method of methods) {
+      expect(PERMITTED_READS.has(method), `arc-capture may call ${method}, which is not a known read`).toBe(true);
+    }
+  });
+
+  it("routes every middleware call through the read() wrapper", () => {
+    // `client.call(` is permitted on exactly one line: inside read() itself.
+    const direct = [...script.matchAll(/client\.call\(/g)];
+    expect(direct.length, "a call bypasses read() — the allowlist is no longer the only path").toBe(1);
+    const wrapper = script.match(/async function read\(method[\s\S]*?\n  \}/);
+    expect(wrapper, "read() wrapper not found").not.toBeNull();
+    expect(wrapper![0]).toContain("ALLOWED_METHODS.has(method)");
+    expect(wrapper![0]).toContain("client.call(method, params)");
+  });
+
+  it("projects job records through the server's own allowlist rather than a copy", () => {
+    // A raw core.get_jobs record carries `arguments` and `credentials`. The
+    // server withholds them by allowlist; a bundle written to disk must use
+    // the same one, not a second list that can drift from it.
+    expect(script, "projectJob is not imported from the built server").toMatch(/dist", "tools", "jobs\.js"/);
+    // The jobs leg must MAP through it. Importing it and then writing the raw
+    // rows would satisfy a looser check and leak exactly the same fields.
+    const jobsLeg = script.match(/read\("core\.get_jobs"[\s\S]{0,240}/);
+    expect(jobsLeg, "the core.get_jobs call was not found").not.toBeNull();
+    expect(jobsLeg![0], "core.get_jobs rows are not projected").toContain("projectJob(job)");
+  });
+
+  it("selects audit fields instead of redacting them", () => {
+    // An unrestricted audit.query returns AUTHENTICATION rows with API keys in
+    // plaintext. A selection is safe against fields a later release adds; a
+    // redaction pass is not.
+    const fields = script.match(/const AUDIT_FIELDS = \[([\s\S]*?)\]/);
+    expect(fields, "AUDIT_FIELDS not found").not.toBeNull();
+    const names = [...fields![1].matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+    expect(names.length).toBeGreaterThan(0);
+    for (const name of names) {
+      expect(/key|password|secret|token|credential/i.test(name), `AUDIT_FIELDS asks for ${name}`).toBe(false);
+    }
+    expect(script).toContain('"query-options": { select: AUDIT_FIELDS');
+  });
+
+  it("is documented as hand-run, and nothing in it schedules anything", () => {
+    expect(read("docs/TROUBLESHOOTING.md")).toContain("scripts/arc-capture.mjs");
+    expect(JSON.parse(read("package.json")).scripts["capture:arc"]).toContain("scripts/arc-capture.mjs");
+    for (const forbidden of ["systemctl", "crontab", "systemd", "@reboot"]) {
+      expect(script.includes(forbidden), `arc-capture mentions ${forbidden}`).toBe(false);
+    }
+  });
+});
