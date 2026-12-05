@@ -10,7 +10,13 @@
 
 import { z } from "zod";
 import { ACTION_TIERS, SafetyTier, BLOCKED_ACTIONS, getActionTier } from "./safety.js";
-import { filterSensitiveFields } from "./filters.js";
+import {
+  capResponseText,
+  DEFAULT_MAX_RESPONSE_BYTES,
+  filterSensitiveFields,
+  RESPONSE_CAP_EXEMPT,
+  scrubSecretValues,
+} from "./filters.js";
 import {
   describeVerdict,
   driftShouldRefuse,
@@ -35,7 +41,7 @@ import { declinedText, elicitedApprovalNote, type Approver } from "./approval.js
  * Non-JSON text (e.g. confirm-gate warnings) and non-envelope returns are left
  * to a direct filter pass.
  */
-function filterToolResult(result: unknown): unknown {
+function filterToolResult(result: unknown, action: string, maxBytes: number): unknown {
   if (
     result &&
     typeof result === "object" &&
@@ -50,7 +56,13 @@ function filterToolResult(result: unknown): unknown {
         typeof (item as { text?: unknown }).text === "string"
       ) {
         const textItem = item as { type: "text"; text: string; [key: string]: unknown };
-        return { ...textItem, text: filterJsonText(textItem.text) };
+        const filtered = filterJsonText(textItem.text);
+        // The cap is applied per text block, after filtering and scrubbing.
+        // Exempt actions keep their own budget — see RESPONSE_CAP_EXEMPT.
+        const capped = RESPONSE_CAP_EXEMPT.has(action)
+          ? filtered
+          : capResponseText(filtered, maxBytes);
+        return { ...textItem, text: capped };
       }
       return item;
     });
@@ -71,9 +83,20 @@ function filterJsonText(text: string): string {
   try {
     parsed = JSON.parse(text);
   } catch {
-    return text;
+    // ⚠ NOT a pass-through any more. Plain text is where a middleware error
+    // message lands — including one quoting the arguments that caused it — and
+    // the field-name filter can never reach inside a string. This is the one
+    // place that text can be scrubbed at all.
+    return scrubSecretValues(text).text;
   }
-  if (parsed === null || typeof parsed !== "object") return text;
+  if (parsed === null || typeof parsed !== "object") {
+    // A bare JSON string or number. `filterSensitiveFields` scrubs a string
+    // leaf, so route it through rather than returning it untouched.
+    const filtered = filterSensitiveFields(parsed);
+    return typeof filtered === "string" && filtered !== parsed
+      ? JSON.stringify(filtered)
+      : text;
+  }
   return JSON.stringify(filterSensitiveFields(parsed), null, 2);
 }
 
@@ -158,6 +181,11 @@ export interface ToolRegistryOptions {
    * can supply a fake.
    */
   approver?: Approver;
+  /**
+   * Ceiling on a single response's text, in bytes. `0` disables the cap.
+   * Defaults to `DEFAULT_MAX_RESPONSE_BYTES`.
+   */
+  maxResponseBytes?: number;
 }
 
 export class ToolRegistry {
@@ -208,7 +236,14 @@ export class ToolRegistry {
    */
   private approver?: Approver;
 
+  /** See `ToolRegistryOptions.maxResponseBytes`. */
+  readonly maxResponseBytes: number;
+
   constructor(options: ToolRegistryOptions = {}) {
+    this.maxResponseBytes =
+      options.maxResponseBytes === undefined
+        ? DEFAULT_MAX_RESPONSE_BYTES
+        : options.maxResponseBytes;
     this.readOnly = options.readOnly === true;
     this.stateBinder = options.stateBinder;
     this.approver = options.approver;
@@ -701,11 +736,17 @@ export class ToolRegistry {
         return { error: `Validation failed for "${action}": ${issues}.${hint}` };
       }
       const handlerResult = await tool.handler(result.data as Record<string, unknown>);
-      return annotate(filterToolResult(handlerResult), [...elicitedNote, ...verdictNote]);
+      return annotate(filterToolResult(handlerResult, action, this.maxResponseBytes), [
+        ...elicitedNote,
+        ...verdictNote,
+      ]);
     }
 
     const handlerResult = await tool.handler(handlerParams);
-    return annotate(filterToolResult(handlerResult), [...elicitedNote, ...verdictNote]);
+    return annotate(filterToolResult(handlerResult, action, this.maxResponseBytes), [
+      ...elicitedNote,
+      ...verdictNote,
+    ]);
   }
 }
 

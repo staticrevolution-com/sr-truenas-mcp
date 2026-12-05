@@ -176,7 +176,12 @@ describe("filesystem_listdir never hides that it truncated", () => {
     // truncation warning recommends. The mock now enforces the real bound, so
     // this fails loudly if the over-fetch is ever un-clamped again.
     const spy: { options?: Record<string, number> } = {};
-    const reg = buildRegistry(dirClient(SERVER_MAX + 500, spy));
+    // ⚠ Cap disabled for this test. A 10,000-entry listing is ~1 MiB, so the
+    // response cap withholds it — correctly, and that is gated separately
+    // below. This test is about the per-action truncation semantics, and
+    // leaving the cap on here would replace the thing under test with a
+    // message about the cap.
+    const reg = buildRegistry(dirClient(SERVER_MAX + 500, spy), { maxResponseBytes: 0 });
     const r = JSON.parse(contentText(await reg.execute("filesystem", "filesystem_listdir", {
       path: "/mnt/tank/huge", limit: SERVER_MAX,
     })));
@@ -188,8 +193,26 @@ describe("filesystem_listdir never hides that it truncated", () => {
     expect(r.warning).toMatch(/completeness cannot be proven/);
   });
 
-  it("just below the cap still detects truncation the normal way", async () => {
+  it("a 10,000-entry listing is withheld by the response cap, not truncated", async () => {
+    // The other side of the two tests around it: with the cap at its default,
+    // a listing this size does not come back at all. Both facts matter —
+    // per-action truncation must stay honest, AND a megabyte must not land in
+    // a context window — and asserting only one of them lets the other rot.
     const reg = buildRegistry(dirClient(SERVER_MAX + 500));
+    const out = contentText(
+      await reg.execute("filesystem", "filesystem_listdir", {
+        path: "/mnt/tank/huge",
+        limit: SERVER_MAX,
+      }),
+    );
+    expect(out).toContain("RESPONSE WITHHELD");
+    expect(out).toContain("Ask a narrower question");
+    // And it must not look like a valid, smaller answer.
+    expect(() => JSON.parse(out)).toThrow();
+  });
+
+  it("just below the cap still detects truncation the normal way", async () => {
+    const reg = buildRegistry(dirClient(SERVER_MAX + 500), { maxResponseBytes: 0 });
     const r = JSON.parse(contentText(await reg.execute("filesystem", "filesystem_listdir", {
       path: "/mnt/tank/huge", limit: SERVER_MAX - 1,
     })));

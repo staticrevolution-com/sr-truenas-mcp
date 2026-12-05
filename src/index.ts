@@ -29,6 +29,8 @@ export interface ServerConfig {
    * action is dropped at registration — see `ToolRegistry.readOnly`.
    */
   readOnly?: boolean;
+  /** Ceiling on a single response's text in bytes; 0 disables. */
+  maxResponseBytes?: number;
 }
 
 export function createServer(config: ServerConfig): McpServer {
@@ -48,7 +50,10 @@ export function createServer(config: ServerConfig): McpServer {
     version: "1.6.1",
     description:
       "Hardened MCP server for TrueNAS SCALE — 278 safety-tiered actions behind a single hierarchical interface",
-    registry: buildRegistry(client, { readOnly: config.readOnly === true }),
+    registry: buildRegistry(client, {
+      readOnly: config.readOnly === true,
+      maxResponseBytes: config.maxResponseBytes,
+    }),
     registerResources: (server) => registerResources(server, client),
   });
 }

@@ -567,6 +567,92 @@ layers above. This protects:
 The allowlist is the reason a generic `_key$` rule isn't safe — it
 would over-redact half the TrueNAS schema.
 
+### Why values are scrubbed, and not just field names
+
+The three-layer matcher above matches **field names**. A secret with no field
+name — a bare string result, a line inside a middleware error message, a
+traceback frame quoting the arguments that caused the failure — has nothing to
+match, so the filter is structurally incapable of touching it.
+`src/tools/jobs.ts` recorded that as a known residual, deliberately not fixed
+at the time.
+
+`scrubSecretValues()` closes it for the shapes that can be recognised honestly:
+private key blocks, a TrueNAS API key, and the published token formats of
+GitHub, Slack, GitLab, AWS, Hugging Face, Anthropic and OpenAI, plus a JWT and
+a password inside a `scheme://user:pass@host` connection string. It runs on
+every string leaf regardless of field name, and — this is the part that was
+missing entirely — on **non-JSON text**, which is the branch that previously
+returned its input unchanged.
+
+⚠ **There is no entropy or bare-length heuristic, and that is a measurement
+rather than a preference.** Against 6.2 MB of real responses from 83 tier-3
+read actions on a live system, these patterns match **nothing**, while the
+generic candidates tried alongside them matched:
+
+| Candidate rule | Hits on real read output |
+|---|---|
+| `[0-9a-f]{32,}` | 51 — container image digests, internal ids |
+| `[A-Za-z0-9+/]{40,}` | 500 |
+| `[A-Za-z0-9]{24,}` | 159 — app ids, dataset path components |
+
+A filter that redacts an image digest 51 times in one listing is a filter
+somebody switches off, and the field-name layer goes with it. The floor to
+protect is "never mangles a normal read". One pattern is length-shaped rather
+than format-anchored — the TrueNAS API key, `<id>-<40+ alnum>`, which TrueNAS
+gives no prefix — and a test names it as the single exception so a second one
+cannot be added quietly.
+
+Two honest limits: the patterns are word-boundary anchored, so a credential
+concatenated into a longer word is not matched; and the deal this makes is
+"secrets that look like credentials from a service that publishes a format",
+never "any high-entropy string".
+
+⚠ **A redactor can be a denial of service, and this one was.** The first
+version of the URL-credential pattern was `[a-z][a-z0-9+.-]*:\/\/…`, which
+backtracks catastrophically: a long run of letters matches the star, fails to
+find `://`, and the engine retries from the next offset — quadratic in the
+length of the text. Scrubbing a 256 KiB response never finished, and responses
+far larger than that are routine here. Every quantifier is now bounded, and a
+test scrubs a megabyte of deliberately hostile text with a time limit. The
+real corpus scrubs in 75 ms.
+
+### Why an over-large response is refused rather than truncated
+
+There was no cap at all. `capResponseText()` adds one, defaulting to **256 KiB**
+and overridable with `TRUENAS_MAX_RESPONSE_BYTES` (`0` disables it).
+
+**The number came from measuring, not from the obvious choice.** Of those same
+83 real read responses:
+
+| Action | Size |
+|---|---|
+| `dataset_list` | 3.53 MiB |
+| `app_available` | 1.44 MiB |
+| `snapshot_list` | 0.96 MiB |
+| 4th largest | 76 KiB |
+
+So a 100 KiB cap — the number that first suggests itself — would have
+intercepted three routine, correct reads, and `dataset_list` is about as
+routine as this server gets. 256 KiB sits above the long tail and still refuses
+the three that would otherwise put megabytes into a context window.
+
+🔑 **Scrub first, cap second.** Cutting first and scrubbing the remainder would
+let a credential that straddles the cut survive as an unmatched fragment: the
+pattern no longer matches because half of it is gone, so the scrubber reports
+clean on text that still carries most of a key. A test asserts both orders and
+shows the hazard the wrong one creates.
+
+⚠ **An over-cap response is refused, not truncated.** Truncated JSON either
+fails to parse or — the dangerous case — parses as something smaller that looks
+complete. The refusal names the size, names the cap, points at the action's own
+`limit`/`offset`/filter parameters, and includes a 1.5 KiB fragment labelled as
+a fragment so a caller can see the shape of what it asked for without being
+able to mistake it for the answer. This is the same choice already made for
+`filesystem_get` ("large files are refused, not truncated silently") and for
+`listdir`. `filesystem_get` itself is **exempt**: it exists to return bytes and
+its caller already named a budget in `max_bytes`, and two limits disagreeing
+about one transfer is worse than one.
+
 ### Why post-call, not pre-call
 
 The redaction is about what reaches the LLM context, not what reaches
