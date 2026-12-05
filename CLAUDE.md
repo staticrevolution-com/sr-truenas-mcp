@@ -42,6 +42,15 @@ npm run build:binary   # tsc + esbuild + pkg → dist/sr-truenas-mcp (Linux x64 
 npm run audit:counts   # print structural counts (filter, tiers, validation surface)
 ```
 
+### Read-only integration check against a real TrueNAS
+
+`node scripts/integration-readonly.mjs` with `TRUENAS_URL` and `TRUENAS_API_KEY` set, or the **manually dispatched** `.github/workflows/integration-readonly.yml` on a self-hosted runner that can reach the box. 23 checks: the read-only fence (4 destructive actions asserted ABSENT), plus 18 tier-3 reads with shape assertions.
+
+- ⚠ **Read-only twice over, by design:** the server is started with `TRUENAS_READ_ONLY=1` so tiers 0-2 never register, AND the key is expected to be a `READONLY_ADMIN` one. The two fail in opposite directions.
+- ⚠ **It logs no response bodies.** This repo and its Actions logs are PUBLIC; a TrueNAS read returns dataset names, share paths, disk serials and user names. Error text is capped at 200 characters for the same reason.
+- ⚠ **Manual dispatch only, and never referenced by `ci.yml`** — a `pull_request` trigger would expose the credential to fork code, and a merge gate that fails because a NAS rebooted is a gate people route around. It PASSES when no credential is configured.
+- Error detection is on the top-level shape: `job_list` legitimately returns an `error` field per job, and a substring check reported a healthy read as a failure.
+
 ### Standalone Binary
 
 `npm run build:binary` produces a self-contained Linux x64 ELF binary at `dist/sr-truenas-mcp` (~78MB). Embeds Node.js 26 runtime via esbuild bundling + @yao-pkg/pkg. Used as the stdio backend for an MCP gateway (the `sr-mcp-gateway` process-strategy backend) — see Deployment.

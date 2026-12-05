@@ -1,0 +1,96 @@
+# Read-only integration check against a real TrueNAS.
+#
+# ⚠ MANUAL DISPATCH ONLY, and that is the design. This job needs a runner that
+# can reach a TrueNAS on a private network and a credential for it, so it
+# cannot run on a pull request from a fork, must not run on a schedule nobody
+# is watching, and must never be a merge gate — a merge blocked because a NAS
+# was rebooting is a gate people route around.
+#
+# ⚠ It is read-only in two independent ways, and both are required:
+#   1. the server is started with TRUENAS_READ_ONLY=1, so tiers 0-2 are never
+#      registered — the job asserts that absence rather than assuming it;
+#   2. the API key is expected to belong to a READONLY_ADMIN account, so even
+#      a bug in this job cannot change anything.
+# The two fail in opposite directions. Either alone leaves half the hole open.
+#
+# ⚠ No response bodies are logged. This repository is public and so are these
+# logs; a TrueNAS read returns dataset names, share paths, disk serials and
+# user names. The script prints action names, pass/fail and byte counts.
+name: Integration (read-only, real TrueNAS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner_label:
+        description: >-
+          Label of a self-hosted runner that can reach the TrueNAS. GitHub's
+          hosted runners cannot — they are not on the network.
+        required: false
+        default: arc-runner-sr
+
+jobs:
+  readonly-integration:
+    # Resolved from the input so the label can be corrected without editing
+    # this file. Default is the staticrevolution-com ARC label; runner labels
+    # on this fleet are per-org, so the default is wrong for another org
+    # rather than merely unavailable.
+    runs-on: ${{ inputs.runner_label || 'arc-runner-sr' }}
+    timeout-minutes: 15
+
+    steps:
+      # ── The skip gate ─────────────────────────────────────────────────────
+      #
+      # The secret cannot be read in a job-level `if:`, so presence is checked
+      # in a step that sets an output, and every later step keys off it. The
+      # job SUCCEEDS when the secret is absent: a repository without the
+      # credential configured has nothing to check, and a red run for a
+      # missing optional secret trains people to ignore red runs.
+      - name: Check whether a TrueNAS credential is configured
+        id: gate
+        env:
+          HAVE_URL: ${{ secrets.TRUENAS_URL != '' }}
+          HAVE_KEY: ${{ secrets.TRUENAS_API_KEY_READONLY != '' }}
+        run: |
+          if [ "$HAVE_URL" = "true" ] && [ "$HAVE_KEY" = "true" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Skipped — no TrueNAS credential configured"
+              echo ""
+              echo "This job needs two repository secrets:"
+              echo ""
+              echo '- `TRUENAS_URL` — e.g. `wss://truenas.example:444`'
+              echo '- `TRUENAS_API_KEY_READONLY` — an API key owned by a **READONLY_ADMIN** account'
+              echo ""
+              echo "Both are absent, so there is nothing to check and this is a pass, not a failure."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::No TrueNAS credential configured; skipping the integration check."
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.gate.outputs.configured == 'true'
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        if: steps.gate.outputs.configured == 'true'
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install and build
+        if: steps.gate.outputs.configured == 'true'
+        run: |
+          npm ci
+          npm run build
+
+      - name: Read-only integration check
+        if: steps.gate.outputs.configured == 'true'
+        env:
+          TRUENAS_URL: ${{ secrets.TRUENAS_URL }}
+          TRUENAS_API_KEY: ${{ secrets.TRUENAS_API_KEY_READONLY }}
+          # Most home installs use a self-signed certificate. This is a
+          # read-only check on a private network against a host named by the
+          # operator's own secret; the alternative is the job being
+          # permanently red for a reason nobody intends to fix.
+          TRUENAS_VERIFY_SSL: ${{ vars.TRUENAS_VERIFY_SSL || 'false' }}
+        run: node scripts/integration-readonly.mjs
