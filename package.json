@@ -24,6 +24,7 @@
     "test:watch": "vitest",
     "type-check": "tsc --noEmit",
     "audit:counts": "node scripts/audit-counts.mjs",
+    "capture:arc": "node scripts/arc-capture.mjs",
     "prepublishOnly": "npm run build"
   },
   "keywords": [
