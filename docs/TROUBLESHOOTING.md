@@ -241,6 +241,63 @@ These are documented in the README but worth restating:
   `/proc/meminfo` from any container with a shell if you need it; those
   values are not namespaced.
 
+## Capturing a transient event — `scripts/arc-capture.mjs`
+
+Some symptoms are gone before anyone can look at them. The one this
+script was written for is an **ARC fill-and-dump**: the ZFS ARC grows
+to fill free memory, `MemAvailable` falls because it is not ARC-aware,
+a monitoring system pages, and then the ARC is evicted wholesale and
+the box looks healthy again. The "recovery" *is* the eviction.
+
+The two halves live on different timescales, which is what makes it
+hard to catch. The fill is tens of minutes and survives in netdata
+afterwards. The eviction is a couple of seconds — at a per-minute
+series it is one point — and whatever *drove* the fill leaves no trace
+at all once the application logs holding it have rotated.
+
+```sh
+npm run build                       # the script imports dist/client.js
+TRUENAS_URL=wss://host:444 TRUENAS_API_KEY=... \
+  npm run capture:arc -- --out ./arc-captures
+```
+
+It watches slowly (default every 15 s), and the moment ARC size or
+available memory crosses a threshold it switches to a fast sample
+(default every 2 s) for five minutes, then writes one JSON bundle
+holding the slow trail, the fast samples, the hour's reporting series,
+the interface counters, the recent job list, and a field-selected slice
+of the audit log. `--dry-run` arms immediately and captures once, which
+is how you prove the plumbing works without waiting for an event.
+
+Three properties worth knowing before you run it:
+
+- ⚠ **It is read-only by construction, not by intention.** Every
+  middleware call goes through one wrapper that refuses any method
+  outside a five-entry allowlist (`system.info`,
+  `reporting.netdata_graphs`, `reporting.get_data`, `core.get_jobs`,
+  `audit.query`). Adding a sixth has to be deliberate.
+- ⚠ **The audit read is field-selected, and that is a control.** An
+  unrestricted `audit.query` returns `AUTHENTICATION` rows carrying
+  **API keys in plaintext**, so a bundle built from unselected rows
+  would be a credential file. A `READONLY_ADMIN` key is refused this
+  read entirely; the bundle records the refusal rather than dropping
+  the section, because "unreadable" and "empty" are different findings.
+  Neither the key nor `TRUENAS_URL` is ever written to a bundle.
+- ⚠ **Run it by hand.** It runs in the foreground and stops on Ctrl-C
+  or after `--max-captures`. Making it a timer, a service or a cron job
+  is an operator's decision; the script does not install anything and
+  must not be changed to.
+
+**What it cannot do:** name the process that read the data. Nothing on
+the box exposes per-process read accounting through the middleware, so
+a capture can establish that tens of gigabytes came off the disks
+rather than the network, and cannot say what asked for them. It also
+cannot read `arcstats` — there is no middleware method and
+`filesystem_get` is fenced to `/mnt/` — so what it has is netdata's ARC
+*size*, not the MFU/MRU breakdown. Both gaps are in
+[`plans/ROADMAP.md`](../plans/ROADMAP.md); this script does not close
+them.
+
 ## When to file a bug
 
 If preflight passes, your auth works against the TrueNAS UI, and an
