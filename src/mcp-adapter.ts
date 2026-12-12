@@ -271,10 +271,18 @@ function isActionRefusal(result: unknown): result is ActionRefusal {
   );
 }
 
-function textResult(text: string, isError?: boolean): McpToolResult {
-  return isError
-    ? { content: [{ type: "text" as const, text }], isError: true }
-    : { content: [{ type: "text" as const, text }] };
+function textResult(
+  text: string,
+  isError?: boolean,
+  structuredContent?: Record<string, unknown>,
+): McpToolResult {
+  if (!isError) return { content: [{ type: "text" as const, text }] };
+  const result: McpToolResult = { content: [{ type: "text" as const, text }], isError: true };
+  // Attached only when given, so the thrown-error path keeps its exact current
+  // shape: a middleware failure has no code this server can vouch for, and
+  // inventing one would claim a classification nobody made.
+  if (structuredContent) result.structuredContent = structuredContent;
+  return result;
 }
 
 /**
@@ -327,6 +335,12 @@ export async function dispatch(
           `To read its full parameter descriptions first, call again with detail: true and no ${intent.join("/")}.`,
         ].join("\n"),
         true,
+        // ⚠ This path ALREADY returned isError: true — it is the one refusal in
+        // the server that always did, which is why it is not in the list of
+        // paths this change fixes. What it lacked was a CODE: a caller could
+        // tell that something failed, but not that the cause was the shape of
+        // its own request, which is the one cause it can fix by itself.
+        { code: "detail_with_execution_intent", action: action ?? null },
       );
     }
 

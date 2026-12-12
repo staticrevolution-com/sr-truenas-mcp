@@ -29,6 +29,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whole family is *does re-calling as instructed yield the data* — so the
   confirm-gate warning and `REASON REQUIRED` are untouched, because re-calling
   as told is exactly how a caller gets its answer there.
+- **A declined approval reported itself as a success** (#103). The two
+  decline paths returned MCP content, so they returned a *successful*
+  envelope — a person was asked, said no, and the protocol said the call went
+  fine. Both now return `isError: true` with `structuredContent`: a fresh
+  refusal is `approval_declined`, and a decline replayed from the #87 store
+  against a re-send is `approval_declined_remembered`, carrying `age_ms`.
+  🔑 The two codes differ because "you were refused" and "you were ALREADY
+  refused and re-sent anyway" are different things to log, and `age_ms` is the
+  one fact a caller cannot derive — the refusal comes from memory, so without
+  it there is no telling a refusal just earned from one inherited minutes ago.
+  ⚠ **Render-path change:** a decline now renders as a failed tool call. That
+  is the point: it is a human saying no, and an absent `isError` invited the
+  caller to proceed as though the action had happened.
+- **The `detail`+execute refusal gained a code** (#103),
+  `detail_with_execution_intent`. It already returned `isError: true` — the
+  only refusal in the server that always did — but a caller could tell that
+  something failed without being able to tell that the cause was the shape of
+  its own request, which is the one cause it can fix by itself.
+- **The drift refusal is deliberately left uncoded**, with a comment saying
+  so. It is a no-data refusal by the same test as the declines and will need
+  `state_drift_refused` — but `FAIL_CLOSED_ON_DRIFT` is false, so no call has
+  ever reached the branch, and a marker on an unreachable path is one no
+  caller can observe and no test can exercise. A test asserts the constant is
+  false, so the day it flips, the work is named.
 - **The read-only check now reads the markers instead of the message text.**
   `scripts/integration-readonly.mjs` keys its fence assertion on
   `read_only_withheld` rather than matching `/READ-ONLY MODE/`. A regex reads

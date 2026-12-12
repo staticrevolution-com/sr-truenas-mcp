@@ -255,6 +255,33 @@ export interface ActionRefusal {
     | "validation_failed";
 }
 
+/**
+ * An envelope refusal: no data, deliberately, and not answerable by re-calling.
+ *
+ * The `{ error }` family is promoted to an error result at the SDK boundary
+ * (`ActionRefusal`). These refusals already carry MCP content, so they are
+ * built as error results HERE instead — one helper rather than three literals,
+ * so the flag, the code and the text are set together or not at all.
+ *
+ * 🔑 Same discriminator as the rest: *does re-calling as instructed yield the
+ * data?* A decline says explicitly not to re-send with `confirm: true`, so it
+ * does not. The confirm-gate warning and REASON REQUIRED say exactly the
+ * opposite — re-call as told and you get your answer — and that is why they
+ * are still successes and are not built with this.
+ */
+function envelopeRefusal(
+  code: "approval_declined" | "approval_declined_remembered",
+  action: string,
+  text: string,
+  extra: Record<string, unknown> = {},
+): { content: Array<{ type: "text"; text: string }>; isError: true; structuredContent: Record<string, unknown> } {
+  return {
+    content: [{ type: "text", text }],
+    isError: true,
+    structuredContent: { code, action, ...extra },
+  };
+}
+
 export class ToolRegistry {
   tools = new Map<string, CapturedTool>();
 
@@ -698,11 +725,16 @@ export class ToolRegistry {
       const facts = read.kind === "state" ? read.state.facts : undefined;
       const prior = lookupDecline(action, params, facts);
       if (prior.kind === "declined") {
-        return {
-          content: [
-            { type: "text", text: declinedAgainText(action, prior.detail, prior.ageMs) },
-          ],
-        };
+        // ⚠ `age_ms` is carried because it is the one fact the caller cannot
+        // work out: the decline is replayed from memory, so without it a
+        // caller cannot tell a refusal it just earned from one it inherited
+        // from a previous call minutes ago.
+        return envelopeRefusal(
+          "approval_declined_remembered",
+          action,
+          declinedAgainText(action, prior.detail, prior.ageMs),
+          { age_ms: prior.ageMs },
+        );
       }
       if (prior.kind === "stale-state") {
         // ⚠ A NEW QUESTION MUST BE ASKED, NOT ASSUMED ANSWERED.
@@ -758,7 +790,11 @@ export class ToolRegistry {
             state.kind === "state" ? state.state.facts : undefined,
             outcome.detail,
           );
-          return { content: [{ type: "text", text: declinedText(action, outcome.detail) }] };
+          return envelopeRefusal(
+            "approval_declined",
+            action,
+            declinedText(action, outcome.detail),
+          );
         }
         // "unavailable" falls through to the warning below — not a refusal.
       }
@@ -823,6 +859,22 @@ export class ToolRegistry {
           const lines = describeVerdict(action, verdict, refusing);
           if (refusing && lines.length > 0) {
             // ⚠ THE FLIP (FAIL_CLOSED_ON_DRIFT) lands here and nowhere else.
+            //
+            // ⚠ DELIBERATELY NOT an error result, and only because this is
+            // unreachable: the predicate on the line above reads
+            // `FAIL_CLOSED_ON_DRIFT`, which is false, so no call has ever
+            // taken this branch. (Naming that predicate here would break the
+            // gate in `state-bound-confirmation.test.ts` asserting it appears
+            // exactly ONCE in this file — the invariant being that the flip is
+            // acted on in a single place. It matches source text, so a mention
+            // in a comment counts. It failed loudly, which is the right way
+            // round, and it is why this sentence is phrased like this.) It is a
+            // no-data refusal by the same test as the declines above — a
+            // re-call with the same stale token yields nothing — so WHEN THE
+            // FLIP HAPPENS THIS NEEDS A CODE (`state_drift_refused`) in the
+            // same change that flips it. Adding one now would mean shipping an
+            // untestable path and a marker no caller can ever observe, which
+            // is how a marker becomes a claim.
             return { content: [{ type: "text", text: lines.join("\n") }] };
           }
           verdictNote = lines;
