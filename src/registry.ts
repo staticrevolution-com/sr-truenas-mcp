@@ -26,6 +26,9 @@ import {
   verifyConfirmToken,
   type FingerprintState,
   type StateBinder,
+  type StateReadResult,
+  describeUnbindable,
+  describeUnreadableState,
 } from "./confirmation.js";
 import { declinedText, elicitedApprovalNote, type Approver } from "./approval.js";
 
@@ -272,12 +275,19 @@ export class ToolRegistry {
    * before anything executes. Here, the consequence of a failed read is only
    * that the approval is not state-bound, which is the pre-existing behaviour.
    */
-  private async readState(action: string, params: Record<string, unknown>) {
-    if (!this.stateBinder?.covers(action)) return undefined;
+  private async readState(
+    action: string,
+    params: Record<string, unknown>,
+  ): Promise<StateReadResult> {
+    if (!this.stateBinder?.covers(action)) return { kind: "no-hook" };
     try {
       return await this.stateBinder.read(action, params);
-    } catch {
-      return undefined;
+    } catch (err) {
+      // ⚠ Reported as `unreadable`, NOT as `no-hook`. Mapping a hook's own
+      // failure onto "this action has no hook" is how the #86 ambiguity would
+      // come straight back one layer up: the caller would again be unable to
+      // tell a fault from the normal path.
+      return { kind: "unreadable", detail: (err as Error).message };
     }
   }
 
@@ -495,7 +505,7 @@ export class ToolRegistry {
     tool: CapturedTool,
     action: string,
     params: Record<string, unknown>,
-    state: FingerprintState | undefined,
+    read: StateReadResult,
     requireReason: boolean,
   ): string {
     const paramSummary = Object.entries(params)
@@ -510,14 +520,27 @@ export class ToolRegistry {
       "",
       `Parameters:\n${paramSummary || "  (none)"}`,
       "",
-      ...(state ? [...state.summary, ""] : []),
+      // Three distinct renderings where there used to be two (#86). The one
+      // that was missing is the middle one: an action that HAS a hook whose
+      // target was not named. It previously rendered as the `no-hook` case,
+      // which is the normal path for ~274 actions — so the signal and the
+      // silence were the same string.
+      ...(read.kind === "state" ? [...read.state.summary, ""] : []),
+      ...(read.kind === "unbindable"
+        ? [...describeUnbindable(action, read.parameter, read.reason), ""]
+        : []),
+      ...(read.kind === "unreadable"
+        ? [...describeUnreadableState(action, read.detail), ""]
+        : []),
       requireReason
         ? `This is a tier 1 action — it may be irreversible or have high blast radius.`
         : `This action modifies system state and may not be easily reversible.`,
       `To proceed, the user must explicitly approve. Then call again with:`,
       `  confirm: true`,
       ...(requireReason ? [`  reason: "explanation of why this operation is needed"`] : []),
-      ...(state ? ["", ...tokenInstructions(issueConfirmToken(action, params, state))] : []),
+      ...(read.kind === "state"
+        ? ["", ...tokenInstructions(issueConfirmToken(action, params, read.state))]
+        : []),
     ].join("\n");
   }
 
@@ -646,21 +669,31 @@ export class ToolRegistry {
       // Read the state ONLY when there is a token to compare it against.
       // Without one there is nothing to answer, and the read would be calls
       // made to produce no result on the most common path through this gate.
-      const state =
+      const read =
         typeof presented === "string" && presented.length > 0
           ? await this.readState(action, params)
           : undefined;
 
       if (typeof presented === "string" && presented.length > 0) {
-        if (!state) {
+        if (!read || read.kind !== "state") {
           // A token was presented for an action whose state could not be read.
           // Saying nothing would let a caller believe its binding was honoured.
+          //
+          // Now says WHY (#86). "Not readable" covered a misnamed parameter
+          // and a failed probe alike, and those call for opposite responses:
+          // fix your call, versus retry.
+          const why =
+            read?.kind === "unbindable"
+              ? `"${read.parameter}" is not usable as given — ${read.reason}`
+              : read?.kind === "unreadable"
+                ? `the state probe failed (${read.detail})`
+                : "this action has no state to bind to";
           verdictNote = [
-            `⚠ ${action} RAN, and the confirmation token could not be checked: the live state`,
-            "  for this action was not readable at execution time, so no comparison was made.",
+            `⚠ ${action} RAN, and the confirmation token could not be checked: ${why}.`,
+            "  No comparison was made, so the approval was not bound to any live state.",
           ];
         } else {
-          const verdict = verifyConfirmToken(presented, action, params, state);
+          const verdict = verifyConfirmToken(presented, action, params, read.state);
           const refusing = verdict.kind !== "match" && driftShouldRefuse();
           const lines = describeVerdict(action, verdict, refusing);
           if (refusing && lines.length > 0) {

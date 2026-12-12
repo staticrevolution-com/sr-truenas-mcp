@@ -25,7 +25,7 @@
  */
 
 import type { TrueNASClient } from "./client.js";
-import type { FingerprintState, StateBinder } from "./confirmation.js";
+import type { FingerprintState, StateBinder, StateReadResult } from "./confirmation.js";
 import { datasetConsumers, diskMembership, poolConsumers } from "./consumers.js";
 
 /** Pull `creation`'s stable epoch form out of a dataset record. */
@@ -126,17 +126,35 @@ async function readFingerprint(
   client: TrueNASClient,
   action: string,
   params: Record<string, unknown>,
-): Promise<FingerprintState | undefined> {
+): Promise<StateReadResult> {
   switch (action) {
     case "dataset_delete": {
       const id = params.id;
-      if (typeof id !== "string" || id.length === 0) return undefined;
-      return datasetFingerprint(client, params, id);
+      if (typeof id !== "string" || id.length === 0) {
+        return {
+          kind: "unbindable",
+          parameter: "id",
+          reason:
+            id === undefined
+              ? '"id" was not supplied, so there is no dataset to read'
+              : `"id" must be a non-empty dataset name, got ${JSON.stringify(id)}`,
+        };
+      }
+      return { kind: "state", state: await datasetFingerprint(client, params, id) };
     }
 
     case "snapshot_rollback": {
       const id = params.id;
-      if (typeof id !== "string" || !id.includes("@")) return undefined;
+      if (typeof id !== "string" || !id.includes("@")) {
+        return {
+          kind: "unbindable",
+          parameter: "id",
+          reason:
+            id === undefined
+              ? '"id" was not supplied, so there is no snapshot to read'
+              : `"id" must be a snapshot name containing "@" (e.g. "tank/data@snap1"), got ${JSON.stringify(id)}`,
+        };
+      }
       const dataset = id.split("@")[0];
       const state = await datasetFingerprint(client, params, dataset);
       // The snapshot's own identity, and whether a NEWER one has appeared —
@@ -153,12 +171,24 @@ async function readFingerprint(
       } catch {
         state.facts.target_snapshot_txg = "unreadable";
       }
-      return state;
+      return { kind: "state", state };
     }
 
     case "pool_export": {
       const id = params.id;
-      if (typeof id !== "number") return undefined;
+      if (typeof id !== "number") {
+        return {
+          kind: "unbindable",
+          parameter: "id",
+          reason:
+            id === undefined
+              ? '"id" was not supplied, so there is no pool to read'
+              // ⚠ The numeric-vs-string trap: a caller passing "1" gets the
+              // same empty block as one passing nothing, and the string form
+              // is what a shell or a JSON template produces by default.
+              : `"id" must be a pool id as a NUMBER, not a string, got ${JSON.stringify(id)}`,
+        };
+      }
       const facts: FingerprintState["facts"] = {};
       const summary: string[] = [];
       try {
@@ -186,12 +216,25 @@ async function readFingerprint(
         `  processes using the pool: ${consumers.processes.length}`,
         `  destroy: ${String(params.destroy)}, cascade: ${String(params.cascade)}`,
       );
-      return { summary, facts };
+      return { kind: "state", state: { summary, facts } };
     }
 
     case "disk_wipe": {
       const device = typeof params.dev_name === "string" ? params.dev_name : undefined;
-      if (!device) return undefined;
+      if (!device) {
+        return {
+          kind: "unbindable",
+          parameter: "dev_name",
+          // ⚠ The case from #86, found on a live v1.7.0 deploy: the call was
+          // `{"dev": "sda"}`. `dev` is dropped silently (#29) and `dev_name`
+          // is absent, so the caller saw a full tier-1 invitation to wipe a
+          // disk with no serial, no pool-membership line and no token.
+          reason:
+            params.dev_name === undefined
+              ? '"dev_name" was not supplied (note it is "dev_name", not "dev" or "device"), so there is no disk to read'
+              : `"dev_name" must be a device name such as "sda", got ${JSON.stringify(params.dev_name)}`,
+        };
+      }
       const facts: FingerprintState["facts"] = {};
       const summary: string[] = [];
       try {
@@ -218,11 +261,14 @@ async function readFingerprint(
       summary.push(
         `  pool member: ${String(facts.in_pool)}, boot device: ${String(facts.in_boot)}`,
       );
-      return { summary, facts };
+      return { kind: "state", state: { summary, facts } };
     }
 
     default:
-      return undefined;
+      // Unreachable while FINGERPRINTED_ACTIONS agrees with this switch, which
+      // the suite asserts. Reported as no-hook rather than as an unbindable
+      // parameter, because naming a parameter here would invent one.
+      return { kind: "no-hook" };
   }
 }
 

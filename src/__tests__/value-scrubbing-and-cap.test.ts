@@ -122,7 +122,11 @@ const CONNECTION_STRING = "postgres://litellm:EXAMPLEnotarealpassword@db.interna
  * genuinely returns from a read action.
  */
 const BENIGN: [string, string][] = [
-  ["pool guid (19-digit decimal)", "6887219571492688330"],
+  // ⚠ Synthetic on purpose. This was data-pool's REAL guid, which uniquely
+  // identifies the operator's production pool, in a PUBLIC repo. The assertion
+  // is about the SHAPE — a 19-digit decimal must not be scrubbed — so an
+  // obviously fake 19-digit number tests exactly the same thing.
+  ["pool guid (19-digit decimal)", "1111111111111111111"],
   ["zfs createtxg", "15311606"],
   ["container image digest", "sha256:06a87d3a84a78b472d9ca3f70c6a4b72b174d1eab0896f73d4bccd6b282f1a9c"],
   [
@@ -130,7 +134,8 @@ const BENIGN: [string, string][] = [
     "data-pool/.ix-virt/images/7cee93ab1f568558b6acf45c39d3267769e1e284a54bd8a031533bf571e7aa10.block",
   ],
   ["app id (32 lowercase alnum)", "vlssrel0bhuasutipj1fg2f6in378h1i"],
-  ["disk serial", "S4CMNG0KB36578E"],
+  // ⚠ Synthetic on purpose — this was a real serial from the box. Same shape.
+  ["disk serial", "FAKESERIAL00001"],
   ["disk wwn/lunid", "5002538e40a22b1c"],
   ["snapshot name", "data-pool/apps/litellm@auto-apps-2026-12-02_03-00"],
   ["ssh public key", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGb0000000000000000000000000000000000000000 user@host"],

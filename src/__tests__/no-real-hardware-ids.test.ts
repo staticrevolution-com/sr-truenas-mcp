@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 
 /**
  * ⚠ THIS REPO IS PUBLIC. No real hardware identifier belongs in it.
@@ -28,6 +29,27 @@ import { execFileSync } from "node:child_process";
  * obviously fake, so that a real one is visibly out of place rather than
  * plausibly deliberate. That is the only form this check can take that a
  * future reader can actually apply.
+ *
+ * ⚠⚠ WIDENED, BECAUSE THE FIRST VERSION OF THIS GATE WAS TOO NARROW AND I
+ * WROTE IT. It matched `Serial:` case-sensitively, having been derived from
+ * the one form in front of me at the time — the composite
+ * identifier string `sda | ... | Serial: <value>`. The other form the same
+ * value takes in this codebase is a lowercase JavaScript property,
+ * `serial: "<value>"`, and a real disk serial was sitting in that form, in
+ * the file next door, while this gate reported the whole tracked tree clean.
+ *
+ * ⚠ The first draft of THIS paragraph quoted both real values to illustrate
+ * the point, and the widened gate immediately failed on its own file. Kept as
+ * a note because it is the cheapest possible demonstration that the no-self-
+ * exemption rule below is load-bearing: with an exemption, that would have
+ * shipped.
+ *
+ * That is the recorded failure mode of a rule earning its scope from the case
+ * that generated it — committed inside the gate written to prevent exactly
+ * this class, one task later. It also failed in the reassuring direction: the
+ * positive control used the FAKE values I had just written, which are the
+ * values I already knew about. A control built only from what you know cannot
+ * find what you do not.
  */
 
 const ALLOWED = /^(FAKE|<)/;
@@ -39,7 +61,35 @@ const ALLOWED = /^(FAKE|<)/;
  * must not be made: the gate's own file would become the one place a real
  * serial could hide. No exemption exists anywhere in this check.
  */
-const SERIAL = new RegExp("Serial" + ":\\s*([^\\s\"'`|,)\\]}]+)", "g");
+const SERIAL = new RegExp(
+  // Leading char class, not a literal, so the pattern does not match its own
+  // source — the gate's own file must not need an exemption (see below).
+  // Covers: `Serial: X` in prose/composite strings, `serial: "X"` as a JS
+  // property, and `"serial": "X"` as JSON.
+  "[Ss]" + "erial\"?\\s*:\\s*[\"']?([^\\s\"'`|,)\\]}]+)",
+  "g",
+);
+
+/**
+ * Values confirmed LIVE against the box on 2026-12-12 and since removed.
+ *
+ * ⚠ Stored as SHA-256, not as the values. A denylist of real identifiers in a
+ * public repo would carry the very things it exists to remove — the gate would
+ * become the leak. Hashing keeps the check working without storing them.
+ *
+ * ⚠ Labelled honestly: this is a DENYLIST OF TWO KNOWN VALUES, not a general
+ * rule. It catches reintroduction of these specific ones and nothing else. A
+ * numeric pool guid cannot carry a `FAKE` prefix, so there is no convention to
+ * enforce for it, and pretending otherwise would be the kind of gate that
+ * reads stronger than it is.
+ */
+const KNOWN_REAL_SHA256 = new Set([
+  "405d95f67655b76d3060d7ca543e1734bfaa27013c2706ec51ba11179829d2a7",
+  "8b45d3e38c4cc21b4769a2a7698484dd896b673020d0ccc9ea9963a433ac6bbe",
+]);
+
+/** Every identifier-shaped literal in a file, for the denylist check. */
+const TOKENS = /[A-Za-z0-9][A-Za-z0-9_-]{7,}/g;
 
 function textFilesUnder(dir: string): string[] {
   const out: string[] = [];
@@ -54,12 +104,32 @@ function textFilesUnder(dir: string): string[] {
   return out;
 }
 
+/** Tracked text files, absolute. Scoped to tracked so a scratch file cannot fail a run. */
+function trackedTextFiles(): string[] {
+  const root = new URL("../..", import.meta.url).pathname;
+  return execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8" })
+    .split("\0")
+    .filter((f) => /\.(ts|js|mjs|json|md|ya?ml)$/.test(f))
+    .map((f) => join(root, f));
+}
+
+/**
+ * Serial-SHAPED: at least one letter AND at least one digit.
+ *
+ * ⚠ Needed once the pattern went case-insensitive. `serial` then also matches
+ * inside ordinary code — `row.serial : null` from a ternary, and
+ * `${String(facts.disk_serial)}` from a template — and a gate that fires on
+ * `null` every run is a gate someone deletes. Every real serial and every
+ * FAKE fixture here mixes letters and digits, so this costs no coverage.
+ */
+const serialShaped = (v: string): boolean => /[A-Za-z]/.test(v) && /[0-9]/.test(v);
+
 function offenders(files: string[]): Array<{ file: string; value: string }> {
   const found: Array<{ file: string; value: string }> = [];
   for (const file of files) {
     const body = readFileSync(file, "utf8");
     for (const m of body.matchAll(SERIAL)) {
-      if (!ALLOWED.test(m[1])) found.push({ file, value: m[1] });
+      if (!ALLOWED.test(m[1]) && serialShaped(m[1])) found.push({ file, value: m[1] });
     }
   }
   return found;
@@ -91,6 +161,43 @@ describe("no real hardware identifiers in a public repo", () => {
       .map((m) => m[1]);
     expect(serials.length).toBeGreaterThan(0);
     expect(serials.some((s) => s.startsWith("FAKE"))).toBe(true);
+  });
+
+  it("no value confirmed live against the box is present, by hash", () => {
+    const sha = (v: string) => createHash("sha256").update(v).digest("hex");
+    const found: string[] = [];
+    for (const file of trackedTextFiles()) {
+      for (const m of readFileSync(file, "utf8").matchAll(TOKENS)) {
+        if (KNOWN_REAL_SHA256.has(sha(m[0]))) found.push(file);
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
+  it("the hash denylist actually discriminates", () => {
+    // POSITIVE CONTROL for the check above. Comparing hashes of nothing
+    // returns no hits, which reads identically to a pass.
+    const sha = (v: string) => createHash("sha256").update(v).digest("hex");
+    expect(KNOWN_REAL_SHA256.size).toBe(2);
+    // ⚠ Not written here, in either form. Assembling a real identifier from
+    // pieces to test a check that removes real identifiers would reintroduce
+    // it. The hashes above are the only record, which is the point of them.
+    expect(KNOWN_REAL_SHA256.has(sha("FAKESERIAL00001"))).toBe(false);
+    expect(KNOWN_REAL_SHA256.has(sha("1111111111111111111"))).toBe(false);
+  });
+
+  it("the pattern catches the PROPERTY form, which the first version missed", () => {
+    // The regression that matters. `serial: "X"` lowercase, with a quote
+    // after the colon, matched nothing before this gate was widened.
+    const forms = [
+      `  ${"serial"}: "WXYZ0987",`,
+      `  "${"serial"}": "WXYZ0987",`,
+      `sda | Type: HDD | ${"Serial"}: WXYZ0987`,
+    ];
+    for (const f of forms) {
+      const hits = [...f.matchAll(SERIAL)].map((m) => m[1]).filter((v) => !ALLOWED.test(v));
+      expect(hits, `form not matched: ${f}`).toEqual(["WXYZ0987"]);
+    }
   });
 
   it("the pattern would catch a real-looking serial", () => {
