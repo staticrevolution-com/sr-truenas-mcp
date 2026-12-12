@@ -230,6 +230,31 @@ export interface ToolRegistryOptions {
   maxResponseBytes?: number;
 }
 
+/**
+ * A refusal from `execute` that never reached a handler.
+ *
+ * 🔑 **`code` exists so a caller can tell the five apart without reading the
+ * sentence**, because the fix differs per case: a wrong action name is fixed by
+ * discovery, bad parameters by re-reading the schema, and a read-only refusal
+ * is not fixable by the caller at all — only by the operator restarting the
+ * server. `mcp-adapter` promotes this shape to `isError: true` plus
+ * `structuredContent`, and the code is carried in BOTH the text payload and
+ * the marker, from this one object, so the two cannot disagree.
+ *
+ * ⚠ The adapter keys on the CODE, not on the presence of `error`. `job_list`
+ * legitimately returns an `error` field per job, and this repo has already
+ * shipped one bug from treating `error`-anywhere as a failure.
+ */
+export interface ActionRefusal {
+  error: string;
+  code:
+    | "read_only_withheld"
+    | "unknown_category"
+    | "unknown_action"
+    | "wrong_category"
+    | "validation_failed";
+}
+
 export class ToolRegistry {
   tools = new Map<string, CapturedTool>();
 
@@ -604,6 +629,7 @@ export class ToolRegistry {
           `is supported; it is this deployment that is read-only. Only the operator can change that, ` +
           `by restarting without --read-only (TRUENAS_READ_ONLY). Do not report this as an unsupported ` +
           `or missing feature.`,
+        code: "read_only_withheld",
       };
     }
 
@@ -614,22 +640,26 @@ export class ToolRegistry {
         const available = Object.keys(CATEGORIES).join(", ");
         return {
           error: `Unknown category "${category}". Available categories: ${available}`,
+          code: "unknown_category",
         };
       }
       const catTools = [...this.tools.values()].filter((t) => t.category === category);
       if (catTools.length === 0) {
         return {
           error: `Unknown action "${action}". Category "${category}" has no registered actions — call with just the category to discover others.`,
+          code: "unknown_action",
         };
       }
       const names = catTools.map((t) => t.name).join(", ");
       return {
         error: `Unknown action "${action}" in category "${category}". Available: ${names}`,
+        code: "unknown_action",
       };
     }
     if (tool.category !== category) {
       return {
         error: `Action "${action}" belongs to category "${tool.category}", not "${category}". Use category "${tool.category}" instead.`,
+        code: "wrong_category",
       };
     }
 
@@ -861,7 +891,10 @@ export class ToolRegistry {
           ? ` Ignored unknown parameter(s): ${unknown.join(", ")}.` +
             ` Accepted parameter(s) for "${action}": ${known.join(", ")}.`
           : "";
-        return { error: `Validation failed for "${action}": ${issues}.${hint}` };
+        return {
+          error: `Validation failed for "${action}": ${issues}.${hint}`,
+          code: "validation_failed",
+        };
       }
       const handlerResult = await tool.handler(result.data as Record<string, unknown>);
       return annotate(filterToolResult(handlerResult, action, this.maxResponseBytes), [

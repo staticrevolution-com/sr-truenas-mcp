@@ -9,6 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Five refusals that never reached a handler reported themselves as
+  successes** (#102). `execute` returns `{ error: ... }` for a read-only
+  withheld action, an unknown category, an unknown action, a wrong category
+  for a real action, and a **failed validation** — and `mcp-adapter`
+  `JSON.stringify`d that into an ordinary success, so none carried `isError`.
+  Each now returns `isError: true` with `structuredContent`
+  `{code, action}`, where `code` is one of `read_only_withheld`,
+  `unknown_category`, `unknown_action`, `wrong_category`,
+  `validation_failed`. ⚠ **Render-path change:** these now render as failed
+  tool calls in a client, where they previously rendered as successful ones.
+  🔑 The code is per cause rather than a single flag because the fix differs:
+  a wrong name is fixed by discovery, bad parameters by re-reading the
+  schema, and a read-only refusal is **not fixable by the caller at all** —
+  only by the operator restarting the server. ⚠ The promotion keys on the
+  **code**, never on the presence of an `error` key: `job_list` legitimately
+  returns an `error` field per job, and this project has already shipped one
+  bug from treating `error`-anywhere as a failure. The discriminator for the
+  whole family is *does re-calling as instructed yield the data* — so the
+  confirm-gate warning and `REASON REQUIRED` are untouched, because re-calling
+  as told is exactly how a caller gets its answer there.
+- **The read-only check now reads the markers instead of the message text.**
+  `scripts/integration-readonly.mjs` keys its fence assertion on
+  `read_only_withheld` rather than matching `/READ-ONLY MODE/`. A regex reads
+  prose the server may reword, so it is a check that can silently stop firing,
+  and this one guards the read-only fence. Verified live: making the refusal
+  claim `unknown_action` takes the run to 19/23 and names the wrong code.
+
 - **A withheld over-cap response reported itself as a success** (#99). The
   response cap (added in 1.7.0) refuses an over-cap answer with explanatory
   text, and returned it with no `isError` — which asserts the call delivered

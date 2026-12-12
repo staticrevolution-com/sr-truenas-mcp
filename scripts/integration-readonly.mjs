@@ -202,8 +202,21 @@ async function main() {
 
   for (const name of MUST_BE_ABSENT) {
     const res = await client.call({ category: "storage", action: name, params: {} });
-    const withheld = /READ-ONLY MODE/.test(res.text);
-    record(`${name} withheld`, withheld, withheld ? "refused as withheld" : "REACHABLE — fence is down");
+    // 🔑 Keyed on the refusal CODE, not on the message text, for the same
+    // reason the response-cap check is: a regex reads prose the server is free
+    // to reword, so it is a check that can silently stop firing — and this one
+    // guards the read-only FENCE, which is the last assertion anybody wants
+    // quietly passing. `read_only_withheld` is distinct from `unknown_action`
+    // by design, so this also proves the fence refuses as *withheld* rather
+    // than letting the action look unsupported.
+    const withheld = res.structuredContent?.code === "read_only_withheld";
+    record(
+      `${name} withheld`,
+      withheld,
+      withheld
+        ? "refused as withheld"
+        : `REACHABLE OR MISREPORTED — fence is down, or code was ${res.structuredContent?.code ?? "absent"}`,
+    );
   }
 
   for (const { action, category, expectNonEmpty } of READS) {

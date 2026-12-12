@@ -13,7 +13,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import type { ToolRegistry } from "./registry.js";
+import type { ActionRefusal, ToolRegistry } from "./registry.js";
 import {
   ELICITATION_TIMEOUT_MS,
   type ApprovalOutcome,
@@ -252,6 +252,25 @@ export interface McpToolResult {
   [key: string]: unknown;
 }
 
+/**
+ * Is this an `ActionRefusal` — a coded refusal that never reached a handler?
+ *
+ * ⚠ Checks for the CODE, not merely for an `error` key. `job_list` legitimately
+ * returns an `error` field per job (it is where a failed job's message lives),
+ * and this repo has already shipped one bug from treating `error`-anywhere as a
+ * failure. A shape that was deliberately marked by `execute` is the only thing
+ * promoted here; anything else keeps its existing success rendering.
+ */
+function isActionRefusal(result: unknown): result is ActionRefusal {
+  return (
+    result !== null &&
+    typeof result === "object" &&
+    !Array.isArray(result) &&
+    typeof (result as ActionRefusal).error === "string" &&
+    typeof (result as ActionRefusal).code === "string"
+  );
+}
+
 function textResult(text: string, isError?: boolean): McpToolResult {
   return isError
     ? { content: [{ type: "text" as const, text }], isError: true }
@@ -341,6 +360,30 @@ export async function dispatch(
     // If the handler returned an MCP-shaped response, pass it through
     if (result && typeof result === "object" && "content" in (result as Record<string, unknown>)) {
       return result as McpToolResult;
+    }
+
+    // ⚠ RENDER-PATH CHANGE. A coded refusal from `execute` is returned as an
+    // ERROR result, where it used to be JSON.stringify'd into an ordinary
+    // success. So an unknown action, a wrong category, a failed validation and
+    // a read-only refusal now render as failed tool calls in a client, and a
+    // machine caller can branch on `structuredContent.code` instead of
+    // inspecting the payload.
+    //
+    // 🔑 The discriminator for the whole family is NOT "is this a refusal" but
+    // "does re-calling as instructed yield the data". It does not here: no
+    // retry fixes a misspelled action, and nothing the CALLER does fixes a
+    // read-only refusal at all. The confirm-gate warning and REASON REQUIRED
+    // are the opposite case — re-call as told and you get your answer — which
+    // is why they stay successes and are not in this branch.
+    //
+    // The code is carried in both the text and the marker, from one object, so
+    // they cannot drift.
+    if (isActionRefusal(result)) {
+      return {
+        content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
+        isError: true,
+        structuredContent: { code: result.code, action: action ?? null },
+      };
     }
 
     return textResult(typeof result === "string" ? result : JSON.stringify(result, null, 2));
