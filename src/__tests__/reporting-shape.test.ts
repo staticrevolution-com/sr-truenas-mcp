@@ -21,7 +21,18 @@ import {
  *    extremes rather than averaging them away.
  */
 
-function makeSpyRegistry(returnValue: unknown = []) {
+/**
+ * ⚠ The default return value is a REAL one-row memory payload, not `[]`.
+ *
+ * It used to be `[]`, and ten tests here relied on that while asserting only
+ * the outgoing query. As of #82 the handler rejects a requested graph that
+ * came back with nothing — which means `[]` for `graphs: [{name: "memory"}]`
+ * is no longer a lazy stub, it is the defect those tests would be asserting
+ * against. The stub was describing a response the middleware never produces
+ * for a valid request; that is the same class of problem #82 is about, one
+ * level down, so the stub is what changed rather than the assertion.
+ */
+function makeSpyRegistry(returnValue: unknown = graphPayload(1)) {
   const client = new TrueNASClient({ baseUrl: "http://stub", apiKey: "stub", verifySsl: true });
   const calls: Array<{ method: string; params: unknown[] }> = [];
   (client as unknown as { call: TrueNASClient["call"] }).call = (async (

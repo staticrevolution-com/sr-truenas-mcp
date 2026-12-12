@@ -153,3 +153,128 @@ export function shapeReportingResult(
     };
   });
 }
+
+// ---------------------------------------------------------------------------
+// Requested-graph verification (#82)
+// ---------------------------------------------------------------------------
+
+/** One entry of `reporting_get_data`'s `graphs` argument. */
+export interface RequestedGraph {
+  name: string;
+  identifier?: string;
+}
+
+/**
+ * A netdata graph identifier is a composite string, not a device name:
+ *
+ *   "sda | Type: HDD | Model: ST18000NM003D-3D | Serial: ZVTAZB5A"
+ *
+ * The leading segment is the part a caller actually knows.
+ */
+export function identifierLeadingSegment(identifier: string): string {
+  return identifier.split("|")[0].trim();
+}
+
+/**
+ * True when an identifier looks like a bare device name rather than the
+ * composite string `reporting_graphs` reports.
+ *
+ * Used to decide whether resolution is worth a round trip — NOT to decide
+ * validity. A bare-looking identifier may still be exactly right for a graph
+ * whose identifiers carry no `|` at all (`interface`, `upsvoltage`).
+ */
+export function looksBareIdentifier(identifier: string): boolean {
+  return !identifier.includes("|");
+}
+
+/**
+ * Which of the requested graphs are absent from the response.
+ *
+ * ⚠ This is the control that catches a filter returning `[]` *successfully*.
+ * No error handling can catch it, because the call did succeed — the
+ * middleware returns an empty list for an unmatched identifier rather than
+ * raising, so `[]` propagated as though it were an answer. Measured on
+ * 2026-12-12, the consequence is worse than an ambiguous empty: within one
+ * graph name, a single unmatched identifier discards the VALID siblings
+ * requested alongside it (two good identifiers return 2 rows; one good plus
+ * one bogus returns 0).
+ *
+ * A returned row matches a request when the graph name matches and either the
+ * request named no identifier, or its identifier equals the returned one, or
+ * it equals the returned one's leading segment (so a resolved bare name still
+ * reconciles).
+ */
+export function missingGraphs(
+  requested: RequestedGraph[],
+  returned: ReportingGraph[],
+): RequestedGraph[] {
+  return requested.filter((req) => {
+    return !returned.some((row) => {
+      if (row.name !== req.name) return false;
+      if (req.identifier === undefined) return true;
+      const got = row.identifier;
+      if (typeof got !== "string") return false;
+      return got === req.identifier || identifierLeadingSegment(got) === req.identifier;
+    });
+  });
+}
+
+/**
+ * Resolve a bare leading segment to the full composite identifier a graph
+ * actually publishes.
+ *
+ * Returns the match, or `{ ambiguous: [...] }` when a segment matches more
+ * than one. Picking the first silently would reintroduce exactly the class of
+ * bug this change exists to remove — a plausible answer to a question the
+ * caller did not ask.
+ */
+export function resolveIdentifier(
+  available: string[],
+  wanted: string,
+): { resolved: string } | { ambiguous: string[] } | { resolved: null } {
+  const exact = available.find((a) => a === wanted);
+  if (exact !== undefined) return { resolved: exact };
+  const matches = available.filter((a) => identifierLeadingSegment(a) === wanted);
+  if (matches.length === 1) return { resolved: matches[0] };
+  if (matches.length > 1) return { ambiguous: matches };
+  return { resolved: null };
+}
+
+/**
+ * The refusal text for requested graphs that came back with nothing.
+ *
+ * `available` is the identifier list for each missing graph's name where it
+ * could be read, so the message can name the valid values rather than only
+ * the invalid one.
+ */
+export function missingGraphsError(
+  missing: RequestedGraph[],
+  available: Map<string, string[]>,
+): string {
+  const lines: string[] = [
+    `reporting_get_data: ${missing.length === 1 ? "a requested graph" : `${missing.length} requested graphs`} returned no data.`,
+    "",
+    "The middleware answers an unmatched identifier with an empty list rather than",
+    "an error, so this would otherwise look like a successful reading of an idle",
+    "device. ⚠ It is not partial: within one graph name, an unmatched identifier",
+    "also discards the valid series requested alongside it.",
+    "",
+  ];
+  for (const req of missing) {
+    lines.push(
+      req.identifier === undefined
+        ? `  • ${req.name} (no identifier given)`
+        : `  • ${req.name}, identifier ${JSON.stringify(req.identifier)}`,
+    );
+    const options = available.get(req.name);
+    if (options !== undefined && options.length > 0) {
+      lines.push(`    valid identifiers for "${req.name}":`);
+      for (const opt of options.slice(0, 12)) lines.push(`      ${opt}`);
+      if (options.length > 12) lines.push(`      … and ${options.length - 12} more`);
+    } else if (options !== undefined) {
+      lines.push(`    "${req.name}" publishes no identifiers — omit the identifier entirely.`);
+    }
+  }
+  lines.push("", "Call reporting_graphs to list graph names and their identifiers.");
+  return lines.join("\n");
+}
