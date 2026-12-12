@@ -9,6 +9,96 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Nothing yet.
 
+## [1.8.0] — 2026-12-12
+
+Six fixes to paths that answered a question nobody asked. Four of them
+returned something that *looked* like an answer — an empty object, an empty
+row set, a silently absent state block, a plain success — which is why none of
+them had been noticed from the outside. The theme is that a wrong answer
+announces itself and a vacuous one does not.
+
+⚠ Every one of the three storage issues in this release contained a factual
+error in its own write-up, found by measuring before implementing. Those
+corrections are recorded per item below, because the measurement is the part
+worth keeping.
+
+### Fixed
+
+- **`snapshot_list` / `snapshot_get` returned an empty properties object**
+  where space accounting was asked for (#80, #90). `extra.properties` is
+  honoured on both `pool.snapshot.query` and `get_instance`; a top-level
+  `options.properties` is refused by the middleware. ⚠ The two property
+  shapes differ and nothing says so: `pool.snapshot.*` returns
+  `{value, rawvalue, source, parsed}` while `zfs.resource.query` returns
+  `{value, raw, source}` with **no `parsed`** — so a caller reading
+  `node.used` gets `undefined` and parses it as 0.
+
+- **A snapshot address was rejected with a list of legal characters**
+  instead of being named (#81, #91). ⚠ The issue's premise was false: the
+  middleware already refuses a snapshot path on `zfs.resource.query` by name,
+  so the proposed `validateZfsResourceName` would have weakened a validator
+  shared by eight call sites to fix nothing. `validateDatasetName` is
+  unchanged; only the message is.
+
+- **A reporting graph that came back with nothing reported success** (#82,
+  #92). ⚠ Worse than the issue described, measured with a positive control:
+  within one graph name, **one unmatched identifier returns zero rows for the
+  whole group** — two good identifiers return two rows, one good plus one
+  bogus returns none. That is silent data loss, not an ambiguous empty. A
+  bogus graph *name* already errored, which is why only the identifier case
+  survived.
+
+- **A reporting identifier had to be the full composite string** (#82,
+  #93). A bare device name such as `sda` is now resolved against the graph
+  catalogue, lazily: the catalogue is read only when a bare name is supplied,
+  which costs ~230 ms and is skipped entirely for a well-formed call (measured
+  73 ms against 545 ms). An identifier matching more than one candidate is
+  refused rather than guessed.
+
+- **A state-bound approval that could not be bound said nothing about it**
+  (#86, #94). The state block and `confirm_token` were simply absent, which
+  is indistinguishable from an action that has no fingerprint hook. The
+  refusal now names the parameter and why it was unusable. ⚠ The issue
+  implied validation would catch these anyway; for `snapshot_rollback` it
+  does not — it binds on an id *containing* `@`, so `{id: "tank/data"}` is a
+  valid string that validates and dispatches. The text therefore never claims
+  the call cannot validate.
+
+- **A declined approval was enforced in prose only** (#87, #95).
+  `declinedText()` has always said *"do NOT re-send it with `confirm: true`"*,
+  and nothing enforced it: the elicitation path is reached only when `confirm`
+  is absent, so a re-send carrying it skipped the approver and executed as an
+  ordinary success. 🔑 A caller doing this is behaving exactly as the gate's
+  own instructions describe — the wording was both the prevention and the
+  suggestion. A decline is now recorded against the same fingerprint the
+  confirm token derives, for the same 10-minute TTL; changed state is a new
+  question and re-asks. ⚠ Not an authorization control: a caller that never
+  elicits never acquires a decline to be bound by.
+
+### Security
+
+- **Real disk serials and a production pool guid were removed from this
+  repository** (#93, #94). This repo is public. Two real serials reached
+  `master` in #92, and a serial plus `data-pool`'s guid were present in test
+  fixtures; all are replaced with obviously synthetic values and a test now
+  fails on any `Serial:` value in the tracked tree that does not start with
+  `FAKE`, in both the composite and lowercase-property forms, with a hashed
+  two-value denylist beside it.
+
+  ⚠ The first version of that gate was **case-sensitive** and missed a real
+  serial in the `serial:` property form in an adjacent file while reporting
+  the whole tree clean — because its positive control used only the synthetic
+  values just written. A control built from what you already know cannot find
+  what you do not. What found it was sweeping **box → repo**: an identifier
+  inventory read from the live middleware, then grepped against every tracked
+  file. The denylist stores SHA-256 rather than the values, since a list of
+  real identifiers in a public repo would make the gate the leak.
+
+  No credential was involved, and no history was rewritten — GitHub serves
+  old commits by SHA after a force-push, so a rewrite removes the reachable
+  path and not the object. The values are hardware and pool identifiers, not
+  secrets.
+
 ## [1.7.0] — 2026-12-05
 
 The safety release. Six mechanisms that each refuse something the server used
