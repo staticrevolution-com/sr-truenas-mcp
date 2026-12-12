@@ -86,7 +86,15 @@ class Client {
     const res = await this.send("tools/call", { name: "truenas", arguments: args });
     if (res.error) throw new Error(`transport error: ${res.error.message}`);
     const text = (res.result?.content ?? []).map((c) => c.text).join("\n");
-    return { text, isError: res.result?.isError === true };
+    // ⚠ `structuredContent` is forwarded deliberately. It was dropped here,
+    // which made every machine-readable marker the server sets invisible to
+    // this script — so the only thing left to branch on was the prose, and
+    // the caller below duly matched a regex against it.
+    return {
+      text,
+      isError: res.result?.isError === true,
+      structuredContent: res.result?.structuredContent,
+    };
   }
 
   close() {
@@ -203,6 +211,39 @@ async function main() {
       const res = await client.call({ category, action, params: {} });
       const bytes = Buffer.byteLength(res.text, "utf8");
 
+      // ⚠ THE WITHHOLD CHECK MUST PRECEDE THE ERROR CHECK, and that ordering
+      // is the whole content of this block.
+      //
+      // A response the server withheld for being over its size cap is a
+      // correct answer, not a failure — and `dataset_list` on a real system
+      // is megabytes, so this is the expected path there rather than an edge
+      // case. Recorded distinctly so the run says which it was.
+      //
+      // It now also carries `isError: true` (correctly — the caller got no
+      // data), so an error check placed first swallows it: measured against
+      // the live box on 2026-12-12, `dataset_list` at 3,272,333 bytes and
+      // `snapshot_list` at 2,293,129 bytes both flipped from a labelled PASS
+      // to `FAIL error: RESPONSE WITHHELD`, taking the run from 23/23 to
+      // 21/23 and exit 1. Nothing about the NAS or the key had changed.
+      //
+      // 🔑 Keyed on `structuredContent.code`, NOT on the message text. The
+      // regex this replaces would have kept working, and that is the problem:
+      // it reads prose the server is free to reword, so it is a check that
+      // can silently stop firing. Reading the marker makes this block a gate
+      // on the marker itself — if the code regresses, these two go red.
+      const withheld =
+        res.structuredContent && res.structuredContent.code === "response_withheld"
+          ? res.structuredContent
+          : undefined;
+      if (withheld) {
+        record(
+          action,
+          true,
+          `withheld by the response cap (${withheld.bytes} bytes against a ${withheld.limit}-byte cap)`,
+        );
+        continue;
+      }
+
       // ⚠ Error detection is on the TOP-LEVEL shape, not on the substring
       // `"error":` anywhere in the body. Measured: `job_list` legitimately
       // returns an `error` field PER JOB — it is where a failed job's message
@@ -213,15 +254,6 @@ async function main() {
         // First line only, 200 characters at most: a middleware error can
         // quote the request arguments that caused it.
         record(action, false, `error: ${res.text.split("\n")[0].slice(0, 200)}`);
-        continue;
-      }
-
-      // A response the server withheld for being over its size cap is a
-      // correct answer, not a failure — and `dataset_list` on a real system
-      // is megabytes, so this is the expected path there rather than an edge
-      // case. Recorded distinctly so the run says which it was.
-      if (/^RESPONSE WITHHELD/.test(res.text)) {
-        record(action, true, `withheld by the response cap (${bytes} bytes of message)`);
         continue;
       }
       if (expectNonEmpty) {
