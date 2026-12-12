@@ -2,7 +2,14 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { TrueNASClient } from "../client.js";
 import { validateTrueNASPath } from "../validation.js";
-import { parseEpochSeconds, shapeReportingResult } from "../reporting.js";
+import {
+  parseEpochSeconds,
+  shapeReportingResult,
+  missingGraphs,
+  missingGraphsError,
+  type ReportingGraph,
+  type RequestedGraph,
+} from "../reporting.js";
 import { ASYNC_JOB_HINT, awaitJobResult, describeAsyncJob } from "../job-utils.js";
 import { DEFAULT_DOWNLOAD_BYTES, MAX_TRANSFER_BYTES } from "../file-transfer.js";
 import { LISTDIR_MAX_LIMIT, SPARSE_FILE_NOTE, measureDiskUsage } from "../disk-usage.js";
@@ -461,7 +468,12 @@ export function register(server: McpServer, client: TrueNASClient): void {
         .array(
           z.object({
             name: z.string().describe("Graph name, e.g. 'cpu', 'memory', 'disk', 'interface'"),
-            identifier: z.string().optional().describe("Graph identifier, e.g. disk name or interface name"),
+            identifier: z
+              .string()
+              .optional()
+              .describe(
+                "Graph identifier, EXACTLY as reporting_graphs lists it — for disks this is a composite string, not a device name ('sda | Type: HDD | Model: ... | Serial: ...'). Only disk, interface, disktemp and upsvoltage take one; omit it for every other graph.",
+              ),
           })
         )
         .describe("Array of graphs to query"),
@@ -520,6 +532,39 @@ export function register(server: McpServer, client: TrueNASClient): void {
         );
       }
       const result = await client.call("reporting.get_data", [graphs, query]);
+
+      // A requested graph that came back with NOTHING is a defect report, not
+      // a reading. The middleware answers an unmatched identifier with an
+      // empty list rather than an error, so `[]` used to propagate as though
+      // the device had simply been idle — and a caller correlating disk
+      // throughput against a memory event read it exactly that way.
+      //
+      // Asserting a domain-specific impossibility is the only thing that
+      // catches this: the call SUCCEEDED, so no error handling would ever
+      // have fired. A disk that exists has reporting data.
+      const returned = (Array.isArray(result) ? result : [result]) as ReportingGraph[];
+      const absent = missingGraphs(graphs as RequestedGraph[], returned);
+      if (absent.length > 0) {
+        // Name the valid identifiers, not just the invalid one. This read is
+        // on the failure path only, so a well-formed query never pays for it.
+        const available = new Map<string, string[]>();
+        try {
+          const catalog = (await client.call("reporting.netdata_graphs")) as Array<{
+            name?: string;
+            identifiers?: string[] | null;
+          }>;
+          for (const req of absent) {
+            const entry = catalog.find((g) => g.name === req.name);
+            if (entry) available.set(req.name, entry.identifiers ?? []);
+          }
+        } catch {
+          // Leave `available` empty rather than replacing a precise finding
+          // with a resolver error. The refusal below is still correct and
+          // still actionable; it simply cannot list the valid values.
+        }
+        throw new Error(missingGraphsError(absent, available));
+      }
+
       const shaped = shapeReportingResult(result, detail, max_points);
       return { content: [{ type: "text", text: JSON.stringify(shaped, null, 2) }] };
     }
