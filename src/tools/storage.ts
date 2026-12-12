@@ -420,7 +420,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "dataset_zfs_query",
-    "Query ZFS resources directly, including datasets the pool.dataset API hides (e.g. the apps/Docker root). Returns authoritative on-disk space accounting. Prefer this for 'where did the space go' questions. ⚠ RESPONSE SHAPE — values are NOT top-level. Each node is {name, pool, properties:{<key>:{value, raw, source}}, children:[]}, so the figure you want is properties.used.value, NOT node.used (which is undefined — a parser reading it gets 0 for every row). And get_children:true returns a FLAT array of every matching resource with children:[] on each node, not a nested tree; iterate the array, do not recurse.",
+    "Query ZFS resources directly, including datasets the pool.dataset API hides (e.g. the apps/Docker root). Returns authoritative on-disk space accounting. Prefer this for 'where did the space go' questions. ⚠ RESPONSE SHAPE — values are NOT top-level. Each node is {name, pool, properties:{<key>:{value, raw, source}}, children:[]}, so the figure you want is properties.used.value, NOT node.used (which is undefined — a parser reading it gets 0 for every row). And get_children:true returns a FLAT array of every matching resource with children:[] on each node, not a nested tree; iterate the array, do not recurse. ⚠ DATASETS AND ZVOLS ONLY — snapshot ('pool/ds@snap') and bookmark ('pool/ds#mark') paths are not addressable here and the middleware refuses them; use snapshot_list or snapshot_get for per-snapshot space accounting.",
     {
       paths: z
         .array(z.string())
@@ -432,7 +432,42 @@ export function register(server: McpServer, client: TrueNASClient): void {
         .describe("ZFS properties to return. Omit for a useful default set."),
     },
     async ({ paths, get_children, properties }) => {
-      for (const path of paths) validateDatasetName(path);
+      for (const path of paths) {
+        // A snapshot or bookmark path fails here, and the charset message is
+        // true but useless: it names characters when the caller's actual
+        // mistake is the ADDRESS SPACE. `zfs.resource.query` refuses these
+        // itself — measured against the live middleware 2026-12-12:
+        //
+        //   dataset@snap -> [EINVAL] zfs.resource.query: Use
+        //                   `zfs.resource.snapshot.query` to query snapshot
+        //                   information.
+        //   dataset#mark -> [EINVAL] [EZFS_INVALIDNAME] bookmark delimiter
+        //                   '#' is not expected here
+        //
+        // So loosening `validateDatasetName` would NOT make snapshots
+        // reachable through this action; it would only move the refusal
+        // downstream and lose the one thing a caller can act on — the name of
+        // the action that does answer the question. Say that here instead.
+        // ⚠ `validateDatasetName` is deliberately left exactly as it is: its
+        // charset matches what this middleware method accepts, and it is the
+        // shared control for 8 ZFS-side call sites.
+        if (path.includes("@")) {
+          throw new Error(
+            `"${path}" is a snapshot, and ZFS resource queries do not address snapshots — ` +
+              `the middleware refuses them here regardless of this server's validation. ` +
+              `Use snapshot_list (filter with dataset: "${path.split("@")[0]}") or ` +
+              `snapshot_get for per-snapshot space accounting; both return used/referenced/written. ` +
+              `To query the dataset itself, drop the "@${path.split("@").slice(1).join("@")}" suffix.`,
+          );
+        }
+        if (path.includes("#")) {
+          throw new Error(
+            `"${path}" is a bookmark, and ZFS resource queries do not address bookmarks. ` +
+              `Query the dataset instead by dropping the "#" suffix.`,
+          );
+        }
+        validateDatasetName(path);
+      }
       const body: Record<string, unknown> = {
         paths,
         get_children,
