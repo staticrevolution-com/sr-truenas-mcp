@@ -273,29 +273,30 @@ describe("the response cap refuses rather than truncating", () => {
 
   it("passes anything within the cap through byte for byte", () => {
     const fits = JSON.stringify({ ok: true });
-    expect(capResponseText(fits)).toBe(fits);
+    expect(capResponseText(fits)).toEqual({ withheld: false, text: fits });
   });
 
   it("withholds an over-cap response, names the size, and says how to narrow", () => {
     const out = capResponseText(big);
-    expect(out).toContain("RESPONSE WITHHELD");
-    expect(out).toContain(String(DEFAULT_MAX_RESPONSE_BYTES));
-    expect(out).toContain("Ask a narrower question");
-    expect(out).toContain("TRUENAS_MAX_RESPONSE_BYTES");
+    expect(out.withheld).toBe(true);
+    expect(out.text).toContain("RESPONSE WITHHELD");
+    expect(out.text).toContain(String(DEFAULT_MAX_RESPONSE_BYTES));
+    expect(out.text).toContain("Ask a narrower question");
+    expect(out.text).toContain("TRUENAS_MAX_RESPONSE_BYTES");
   });
 
   it("does not return truncated JSON that could parse as something smaller", () => {
     const json = JSON.stringify({ rows: Array.from({ length: 40000 }, (_, i) => ({ i })) });
     const out = capResponseText(json);
-    expect(() => JSON.parse(out)).toThrow();
+    expect(() => JSON.parse(out.text)).toThrow();
     // And it says so in words, since a caller may try anyway.
-    expect(out).toContain("must not be parsed");
+    expect(out.text).toContain("must not be parsed");
   });
 
   it("includes a labelled fragment, not a partial answer", () => {
     const out = capResponseText(big);
-    expect(out).toContain("--- fragment ---");
-    expect(out).toContain("It is a fragment, not valid JSON");
+    expect(out.text).toContain("--- fragment ---");
+    expect(out.text).toContain("It is a fragment, not valid JSON");
   });
 
   it("scrubs BEFORE capping, so a secret straddling the cut is still redacted", () => {
@@ -321,17 +322,17 @@ describe("the response cap refuses rather than truncating", () => {
     const filler = `${"y".repeat(FRAGMENT_BYTES - SURVIVING_CHARS - 1)}"`;
     const payload = `${filler}${secret}${"z".repeat(DEFAULT_MAX_RESPONSE_BYTES)}`;
 
-    const scrubbedThenCapped = capResponseText(scrubSecretValues(payload).text);
+    const scrubbedThenCapped = capResponseText(scrubSecretValues(payload).text).text;
     expect(scrubbedThenCapped).not.toContain(recognisable);
 
     // And the hazard the ordering avoids: capping first leaves that piece
     // behind, because what remains is too short for any pattern to match.
-    const cappedThenScrubbed = scrubSecretValues(capResponseText(payload)).text;
+    const cappedThenScrubbed = scrubSecretValues(capResponseText(payload).text).text;
     expect(cappedThenScrubbed).toContain(recognisable);
   });
 
   it("is disabled by a limit of 0", () => {
-    expect(capResponseText(big, 0)).toBe(big);
+    expect(capResponseText(big, 0)).toEqual({ withheld: false, text: big });
   });
 
   it("exempts filesystem_get, whose caller already named a byte budget", () => {

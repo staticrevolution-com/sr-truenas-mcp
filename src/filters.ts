@@ -345,6 +345,24 @@ const FRAGMENT_BYTES = 1500;
 export const RESPONSE_CAP_EXEMPT: ReadonlySet<string> = new Set(["filesystem_get"]);
 
 /**
+ * What the cap did, as a value rather than as prose a caller has to recognise.
+ *
+ * 🔑 **The whole point of this type is that nothing downstream string-matches
+ * the refusal.** The registry needs to know a block was withheld so it can set
+ * `isError` on the result, and the obvious shortcut — test the text for
+ * `"RESPONSE WITHHELD"` — is a recorded fact with no gate: reword the message
+ * and the flag silently stops being set, with every test still green because
+ * the tests assert on the same prose the predicate reads. A discriminated
+ * return cannot drift from the thing it describes.
+ *
+ * `bytes` and `limit` are present only when `withheld` is true, and they are
+ * the two numbers a machine caller needs in order to pick a smaller page.
+ */
+export type CapResult =
+  | { withheld: false; text: string }
+  | { withheld: true; text: string; bytes: number; limit: number };
+
+/**
  * Apply the response cap to already-filtered, already-scrubbed text.
  *
  * 🔑 **Order is the point: scrub first, cap second.** Cutting first and
@@ -363,17 +381,18 @@ export const RESPONSE_CAP_EXEMPT: ReadonlySet<string> = new Set(["filesystem_get
 export function capResponseText(
   text: string,
   limit: number = DEFAULT_MAX_RESPONSE_BYTES,
-): string {
-  if (limit <= 0) return text;
+): CapResult {
+  if (limit <= 0) return { withheld: false, text };
   const bytes = Buffer.byteLength(text, "utf8");
-  if (bytes <= limit) return text;
+  if (bytes <= limit) return { withheld: false, text };
 
-  return [
+  const withheldText = [
     `RESPONSE WITHHELD: ${bytes} bytes exceeds this server's ${limit}-byte response cap.`,
     "",
-    "Nothing is wrong with the system and nothing failed — the answer is simply too large",
-    "to return. It was NOT truncated: a cut-off JSON response either fails to parse or,",
-    "worse, parses as something smaller that looks complete.",
+    "⚠ THIS CALL RETURNED NO DATA. Nothing on the NAS is wrong, nothing was modified, and",
+    "nothing crashed — but the answer you asked for is not below, so do not read on as",
+    "though it were. It was NOT truncated: a cut-off JSON response either fails to parse",
+    "or, worse, parses as something smaller that looks complete.",
     "",
     "Ask a narrower question. Most listing actions take a limit, an offset, or a filter",
     "parameter (call this action with detail: true to see them); a query scoped to one",
@@ -389,4 +408,6 @@ export function capResponseText(
     `Raise the cap with TRUENAS_MAX_RESPONSE_BYTES (0 disables it) if a caller genuinely`,
     "needs responses this size; that is an operator decision, not one this server makes.",
   ].join("\n");
+
+  return { withheld: true, text: withheldText, bytes, limit };
 }
