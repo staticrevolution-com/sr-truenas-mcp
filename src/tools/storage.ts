@@ -14,6 +14,20 @@ import {
 // Union of all VDEV types accepted by pool.create across roles. TrueNAS
 // rejects illegal type/role combinations server-side (e.g. RAIDZ in a log
 // vdev); this enum's job is just to catch typos at the client boundary.
+/**
+ * Space-accounting properties requested for every snapshot by default.
+ *
+ * `pool.snapshot.query` / `get_instance` populate `properties` ONLY when the
+ * query asks them to. Asking for nothing returns the key present and empty,
+ * which is indistinguishable from a snapshot that genuinely has no
+ * properties — so the default here is a small useful set rather than none.
+ *
+ * `used` is the figure that answers "what would destroying this snapshot
+ * reclaim"; `referenced` is how much the snapshot's own view of the dataset
+ * holds, most of which is usually shared with its siblings.
+ */
+export const DEFAULT_SNAPSHOT_PROPERTIES = ["used", "referenced", "written", "creation"];
+
 const vdevType = z.enum([
   "STRIPE",
   "MIRROR",
@@ -847,13 +861,17 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "snapshot_list",
-    "List all ZFS snapshots, optionally limited by count",
+    "List all ZFS snapshots, optionally limited by count. Returns space accounting per snapshot (used/referenced/written/creation) — `used` is what destroying THAT snapshot alone would reclaim. ⚠ RESPONSE SHAPE — values are NOT top-level: each is {value, rawvalue, source, parsed} under `properties`, so the figure you want is properties.used.parsed (or .value, a STRING). ⚠ This differs from dataset_zfs_query, whose nodes use `raw` rather than `rawvalue` and carry no `parsed`. ⚠ SIZE: properties cost ~910 bytes/row against ~346 without, so roughly 280 snapshots fill the 256 KiB response cap. For a wide sweep, either page with limit/offset or pass properties: [] to get identity only.",
     {
       dataset: z.string().optional().describe("Filter by dataset name"),
       limit: z.number().optional().describe("Maximum number of snapshots to return"),
       offset: z.number().optional().describe("Offset for pagination"),
+      properties: z
+        .array(z.string())
+        .optional()
+        .describe("ZFS properties to return per snapshot. Omit for used/referenced/written/creation; pass [] for none (a bare existence check, ~346 vs ~910 bytes per row)."),
     },
-    async ({ dataset, limit, offset }) => {
+    async ({ dataset, limit, offset, properties }) => {
       // The dataset filter MUST go to the server. It used to be applied
       // client-side while `limit`/`offset` were applied server-side, so the
       // page was selected from ALL snapshots and only then narrowed to the
@@ -868,6 +886,16 @@ export function register(server: McpServer, client: TrueNASClient): void {
       const queryOptions: Record<string, unknown> = {};
       if (limit !== undefined) queryOptions.limit = limit;
       if (offset !== undefined) queryOptions.offset = offset;
+      // `properties` is populated ONLY when the query asks for it. Without
+      // this the middleware returns the key present and EMPTY, which reads as
+      // "this snapshot has no properties" rather than "they were not
+      // requested" — so every snapshot looked like it had no size, and
+      // per-snapshot space accounting had no route through this server at
+      // all. Measured against the live middleware 2026-12-12: the option is
+      // `extra.properties`; a top-level `options.properties` is refused
+      // ([EINVAL] Extra inputs are not permitted).
+      const wanted = properties ?? DEFAULT_SNAPSHOT_PROPERTIES;
+      if (wanted.length > 0) queryOptions.extra = { properties: wanted };
       const result = await client.call("pool.snapshot.query", [queryFilters, queryOptions]);
       const snapshots = Array.isArray(result) ? result : [result];
       return { content: [{ type: "text", text: JSON.stringify(snapshots, null, 2) }] };
@@ -876,10 +904,19 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "snapshot_get",
-    "Get snapshot details by ID (e.g. 'tank/data@snap1')",
-    { id: z.string().describe("Snapshot ID (e.g. 'tank/data@snap1')") },
-    async ({ id }) => {
-      const result = await client.call("pool.snapshot.get_instance", [id]);
+    "Get snapshot details by ID (e.g. 'tank/data@snap1'), including space accounting (used/referenced/written/creation). `used` is what destroying THAT snapshot alone would reclaim. ⚠ RESPONSE SHAPE — values are NOT top-level: each is {value, rawvalue, source, parsed} under `properties`, so read properties.used.parsed (or .value, a STRING), never node.used.",
+    {
+      id: z.string().describe("Snapshot ID (e.g. 'tank/data@snap1')"),
+      properties: z
+        .array(z.string())
+        .optional()
+        .describe("ZFS properties to return. Omit for used/referenced/written/creation; pass [] for none (a bare existence check)."),
+    },
+    async ({ id, properties }) => {
+      // Same omission as snapshot_list, same remedy — see the note there.
+      const wanted = properties ?? DEFAULT_SNAPSHOT_PROPERTIES;
+      const options = wanted.length > 0 ? [id, { extra: { properties: wanted } }] : [id];
+      const result = await client.call("pool.snapshot.get_instance", options);
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     },
   );
