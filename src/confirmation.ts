@@ -393,3 +393,158 @@ export function tokenInstructions(token: string): string[] {
 export const UNBOUND_APPROVAL_NOTE =
   "⚠ This approval was not state-bound: no confirm_token was presented, so nothing checked " +
   "whether the system still matched the state the warning described.";
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Declines (#87)
+// ═══════════════════════════════════════════════════════════════════════════
+
+/**
+ * A person said no, and the server remembers for as long as the answer is
+ * about the same question.
+ *
+ * ⚠ WHY THIS EXISTS AT ALL. `declinedText()` says "do NOT re-send it with
+ * confirm: true", and before this that sentence was enforced by nothing. The
+ * elicitation path is reached only when `params.confirm !== true`, so a
+ * re-send carrying `confirm: true` skipped the approver entirely and executed
+ * — a plain success, indistinguishable from a legitimate approval. Measured,
+ * not inferred: the approver was asked once and the second call ran.
+ *
+ * 🔑 The worst part is that a caller doing this is behaving exactly as the
+ * gate's own instructions describe. A model reads a refusal, sees that
+ * `confirm: true` is what the tier gate asks for, and supplies it. The wording
+ * was written to prevent the failure and is the thing that suggests it.
+ *
+ * ⚠ KEYED ON THE FINGERPRINT, NOT THE ACTION NAME, for the same reason an
+ * approval is: it makes "the same question" mean the same thing for a no as it
+ * already does for a yes, and it makes the changed-state case fall out as a
+ * re-ask rather than needing a rule of its own.
+ *
+ * ⚠ NOT AN AUTHORIZATION CONTROL, and the limit belongs in the same breath as
+ * the fix: a caller that never elicits never acquires a decline to be bound
+ * by. This closes the "asked a person, was told no, asked again differently"
+ * path, which is the one that actually occurs.
+ *
+ * ⚠ A negative record beside a positive one, with OPPOSITE failure modes. A
+ * lost confirm token costs a round trip. A lost decline silently restores the
+ * behaviour above. That asymmetry is the argument for binding it to the state
+ * facts and the TTL rather than to the action: a decline that outlived the
+ * state it was about would block a legitimate call, which is the failure this
+ * must not introduce while fixing the other one.
+ */
+interface DeclineRecord {
+  /** The facts at decline time, or undefined where the state was unbindable. */
+  facts: FingerprintState["facts"] | undefined;
+  detail: string;
+  at: number;
+}
+
+const declines = new Map<string, DeclineRecord>();
+
+/** action + the bindable params, which is the token's own notion of "this call". */
+function declineKey(action: string, params: Record<string, unknown>): string {
+  return `${action}\u0000${stable(bindableParams(params))}`;
+}
+
+function pruneDeclines(now: number): void {
+  for (const [k, v] of declines) {
+    if (now - v.at >= CONFIRM_TOKEN_TTL_MS) declines.delete(k);
+  }
+}
+
+/** Record that a person declined this exact call, against these facts. */
+export function recordDecline(
+  action: string,
+  params: Record<string, unknown>,
+  facts: FingerprintState["facts"] | undefined,
+  detail: string,
+): void {
+  const now = Date.now();
+  // Pruned on write rather than by a timer: this is a long-lived process and
+  // an unbounded map of every declined call would be a slow leak. No timer,
+  // because a timer that outlives the process's useful work is its own bug.
+  pruneDeclines(now);
+  declines.set(declineKey(action, params), { facts, detail, at: now });
+}
+
+/**
+ * Is there ANY decline on file for this call, ignoring state?
+ *
+ * 🔑 The cost control. The real check needs the live facts, and reading them
+ * costs middleware calls — on the confirm path, which is the hot one. This
+ * answers "could a decline possibly apply" from memory alone, so the state
+ * read is paid only by a call that actually has a decline recorded against
+ * it. A caller that was never refused pays nothing.
+ */
+export function hasDeclineFor(action: string, params: Record<string, unknown>): boolean {
+  const rec = declines.get(declineKey(action, params));
+  if (!rec) return false;
+  if (Date.now() - rec.at >= CONFIRM_TOKEN_TTL_MS) {
+    declines.delete(declineKey(action, params));
+    return false;
+  }
+  return true;
+}
+
+export type DeclineLookup =
+  /** Nothing on file, or it expired. Proceed normally. */
+  | { kind: "none" }
+  /** The same question, inside the window. Refuse, and confirm does not override. */
+  | { kind: "declined"; detail: string; ageMs: number }
+  /**
+   * A decline is on file but the bound facts have MOVED. That makes it a new
+   * question, so the person is asked again rather than the old no being
+   * applied to a state they never saw.
+   */
+  | { kind: "stale-state" };
+
+export function lookupDecline(
+  action: string,
+  params: Record<string, unknown>,
+  facts: FingerprintState["facts"] | undefined,
+): DeclineLookup {
+  const key = declineKey(action, params);
+  const rec = declines.get(key);
+  if (!rec) return { kind: "none" };
+  const ageMs = Date.now() - rec.at;
+  if (ageMs >= CONFIRM_TOKEN_TTL_MS) {
+    // A single no must not become permanent — the next legitimate request
+    // would be blocked by a stale answer.
+    declines.delete(key);
+    return { kind: "none" };
+  }
+  const sameState = stable(rec.facts ?? null) === stable(facts ?? null);
+  if (!sameState) {
+    declines.delete(key);
+    return { kind: "stale-state" };
+  }
+  return { kind: "declined", detail: rec.detail, ageMs };
+}
+
+/** Test seam. The store is module state in a long-lived process by design. */
+export function clearDeclines(): void {
+  declines.clear();
+}
+
+/** The refusal for a re-send of a call a person already declined. */
+export function declinedAgainText(action: string, detail: string, ageMs: number): string {
+  const mins = Math.max(1, Math.round(ageMs / 60000));
+  const windowMins = Math.round(CONFIRM_TOKEN_TTL_MS / 60000);
+  return [
+    `DECLINED (ALREADY ANSWERED): a person was asked to approve ${action} and said no.`,
+    "",
+    detail ? `  ${detail}` : "",
+    "",
+    `⚠ This is the SAME call against the SAME state, roughly ${mins} minute(s) after that`,
+    `answer. It is refused from the recorded decision — nobody was asked a second time,`,
+    `and confirm: true does NOT override it.`,
+    "",
+    `The refusal stands for ${windowMins} minutes from the decline, or until the state this`,
+    `was about changes — if it does, the question is asked again rather than the old`,
+    `answer being applied to a state nobody saw.`,
+    "",
+    `Report the refusal to whoever asked for the operation. Do not reshape the call to`,
+    `get a different answer.`,
+  ]
+    .filter((l, i, a) => !(l === "" && a[i - 1] === ""))
+    .join("\n");
+}

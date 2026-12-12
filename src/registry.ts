@@ -29,6 +29,10 @@ import {
   type StateReadResult,
   describeUnbindable,
   describeUnreadableState,
+  hasDeclineFor,
+  lookupDecline,
+  recordDecline,
+  declinedAgainText,
 } from "./confirmation.js";
 import { declinedText, elicitedApprovalNote, type Approver } from "./approval.js";
 
@@ -609,6 +613,53 @@ export class ToolRegistry {
     const needsConfirm =
       tool.tier === SafetyTier.ConfirmWithReason || tool.tier === SafetyTier.Confirm;
 
+    // ── Has a person already said no to exactly this? (#87) ────────────────
+    //
+    // ⚠ CHECKED BEFORE THE `confirm !== true` GATE, because `confirm: true` IS
+    // the bypass. The elicitation block below is reached only when confirm is
+    // absent, so a re-send carrying it skipped the approver entirely and
+    // executed — a plain success, indistinguishable from a real approval. A
+    // check that lived inside that block would be a check on the one path the
+    // problem does not take.
+    //
+    // ⚠ Tier 3 never reaches here: `needsConfirm` gates it, so a read cannot
+    // be refused by a decline recorded against something else.
+    if (needsConfirm && hasDeclineFor(action, params)) {
+      // The cheap pre-check said a decline exists for this exact call, so now
+      // it is worth reading the live facts to find out whether it is still the
+      // same question. A caller that was never refused never gets here, and
+      // so never pays this read.
+      const read = await this.readState(action, params);
+      const facts = read.kind === "state" ? read.state.facts : undefined;
+      const prior = lookupDecline(action, params, facts);
+      if (prior.kind === "declined") {
+        return {
+          content: [
+            { type: "text", text: declinedAgainText(action, prior.detail, prior.ageMs) },
+          ],
+        };
+      }
+      if (prior.kind === "stale-state") {
+        // ⚠ A NEW QUESTION MUST BE ASKED, NOT ASSUMED ANSWERED.
+        //
+        // Falling through here was a real hole in the first version of this
+        // change: with `confirm: true` present, the elicitation block below is
+        // skipped and the action simply executed — so moving a bound fact
+        // became a way to launder a decline into an approval, which is worse
+        // than the defect being fixed. The issue says it outright: a caller
+        // still cannot skip the person by supplying `confirm: true`.
+        //
+        // Dropping `confirm` routes this back through elicitation (or, where
+        // no person is reachable, through the ordinary handshake — which is
+        // correct, because a changed state IS a new question and the
+        // handshake is the documented answer to "nobody is there").
+        const { confirm: _dropped, ...rest } = params;
+        params = rest;
+      }
+      // "none" falls through: the window closed, so this is a new question
+      // and nothing about it is refused.
+    }
+
     if (needsConfirm && params.confirm !== true) {
       const requireReason = tool.tier === SafetyTier.ConfirmWithReason;
       const state = await this.readState(action, params);
@@ -633,6 +684,15 @@ export class ToolRegistry {
           }
           elicitedNote = elicitedApprovalNote(action, outcome.reason?.trim() || undefined);
         } else if (outcome.kind === "declined") {
+          // Recorded against the state the person was actually shown — which
+          // was read a moment ago in this same call, so there is no window
+          // for it to have moved between the question and the record.
+          recordDecline(
+            action,
+            params,
+            state.kind === "state" ? state.state.facts : undefined,
+            outcome.detail,
+          );
           return { content: [{ type: "text", text: declinedText(action, outcome.detail) }] };
         }
         // "unavailable" falls through to the warning below — not a refusal.

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -9,7 +9,16 @@ import {
   type ApprovalRequest,
   type Approver,
 } from "../approval.js";
+import { clearDeclines } from "../confirmation.js";
 import type { FingerprintState, StateBinder, StateReadResult } from "../confirmation.js";
+
+/**
+ * ⚠ Required since #87. The decline store is deliberately module state in a
+ * long-lived process, so without this a decline recorded by one test refuses
+ * the next test's identical call — which is the feature working, not a bug,
+ * and is worth knowing about when adding tests here.
+ */
+beforeEach(clearDeclines);
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel: string) => readFileSync(resolve(REPO, rel), "utf8");
