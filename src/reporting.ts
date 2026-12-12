@@ -167,7 +167,7 @@ export interface RequestedGraph {
 /**
  * A netdata graph identifier is a composite string, not a device name:
  *
- *   "sda | Type: HDD | Model: ST18000NM003D-3D | Serial: ZVTAZB5A"
+ *   "sda | Type: HDD | Model: FAKEMODEL-1 | Serial: FAKE0001"
  *
  * The leading segment is the part a caller actually knows.
  */

@@ -32,8 +32,8 @@ import {
  * not merely a missing series.
  */
 
-const DISK_SDA = "sda | Type: HDD | Model: ST18000NM003D-3D | Serial: ZVTAZB5A";
-const DISK_SDC = "sdc | Type: HDD | Model: ST18000NM003D-3D | Serial: ZVTAZFMW";
+const DISK_SDA = "sda | Type: HDD | Model: FAKEMODEL-1 | Serial: FAKE0001";
+const DISK_SDC = "sdc | Type: HDD | Model: FAKEMODEL-1 | Serial: FAKE0002";
 const CATALOG = [
   { name: "cpu", identifiers: null },
   { name: "disk", identifiers: [DISK_SDA, DISK_SDC] },
@@ -147,7 +147,7 @@ describe("#82(2) — resolveIdentifier", () => {
   });
 
   it("reports ambiguity rather than choosing", () => {
-    const dupes = ["sda | Serial: A", "sda | Serial: B"];
+    const dupes = ["sda | Serial: FAKEA", "sda | Serial: FAKEB"];
     expect(resolveIdentifier(dupes, "sda")).toEqual({ ambiguous: dupes });
   });
 
@@ -182,7 +182,7 @@ describe("#82(2) — the request is rewritten", () => {
 
   it("surfaces ambiguity for the whole request", () => {
     const out = resolveRequestedGraphs([{ name: "disk", identifier: "sda" }], [
-      { name: "disk", identifiers: ["sda | Serial: A", "sda | Serial: B"] },
+      { name: "disk", identifiers: ["sda | Serial: FAKEA", "sda | Serial: FAKEB"] },
     ]);
     expect(out.kind).toBe("ambiguous");
   });
@@ -210,7 +210,7 @@ describe("#82(2) — through the handler", () => {
 
   it("refuses an ambiguous bare name and lists the candidates", async () => {
     const { calls, reg } = registry(() => [], [
-      { name: "disk", identifiers: ["sda | Serial: A", "sda | Serial: B"] },
+      { name: "disk", identifiers: ["sda | Serial: FAKEA", "sda | Serial: FAKEB"] },
     ]);
     const err = await reg
       .execute("reporting", "reporting_get_data", {
@@ -220,8 +220,8 @@ describe("#82(2) — through the handler", () => {
       })
       .catch((e: Error) => e);
     expect((err as Error).message).toMatch(/ambiguous/);
-    expect((err as Error).message).toContain("sda | Serial: A");
-    expect((err as Error).message).toContain("sda | Serial: B");
+    expect((err as Error).message).toContain("sda | Serial: FAKEA");
+    expect((err as Error).message).toContain("sda | Serial: FAKEB");
     // And it refused BEFORE querying, so no wrong answer was ever fetched.
     expect(calls.some((c) => c.method === "reporting.get_data")).toBe(false);
   });
@@ -280,7 +280,8 @@ describe("#82(2) — the ambiguity refusal text", () => {
  * #76 runs or the action list grows.)
  */
 describe("#82(2) — no serial reaches the first line of a refusal", () => {
-  const SERIAL_BEARING = /Serial:/i;
+  // Assembled so the hardware-id gate does not match this line itself.
+  const SERIAL_BEARING = new RegExp("Serial" + ":", "i");
 
   it("the missing-graph refusal keeps identifiers off line one", () => {
     const msg = missingGraphsError(

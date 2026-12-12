@@ -476,7 +476,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
               .string()
               .optional()
               .describe(
-                "Graph identifier. A bare device name ('sda') is accepted and resolved to the full composite string reporting_graphs publishes ('sda | Type: HDD | Model: ... | Serial: ...'); passing the composite form directly avoids one extra ~230ms lookup. A bare name matching more than one series is refused, not guessed. Only disk, interface, disktemp and upsvoltage take an identifier; omit it for every other graph.",
+                "Graph identifier. A bare device name ('sda') is accepted and resolved to the full composite string reporting_graphs publishes ('sda | Type: HDD | Model: <model> | Serial: <serial>'); passing the composite form directly avoids one extra ~230ms lookup. A bare name matching more than one series is refused, not guessed. Only disk, interface, disktemp and upsvoltage take an identifier; omit it for every other graph.",
               ),
           })
         )
