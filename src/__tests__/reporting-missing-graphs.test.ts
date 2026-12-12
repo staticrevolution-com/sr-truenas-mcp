@@ -29,8 +29,8 @@ import {
  * the middleware already covers.
  */
 
-const DISK_SDA = "sda | Type: HDD | Model: ST18000NM003D-3D | Serial: ZVTAZB5A";
-const DISK_SDC = "sdc | Type: HDD | Model: ST18000NM003D-3D | Serial: ZVTAZFMW";
+const DISK_SDA = "sda | Type: HDD | Model: FAKEMODEL-1 | Serial: FAKE0001";
+const DISK_SDC = "sdc | Type: HDD | Model: FAKEMODEL-1 | Serial: FAKE0002";
 
 function registry(onGetData: (graphs: unknown) => unknown, catalog?: unknown) {
   const calls: string[] = [];
@@ -131,7 +131,9 @@ describe("#82 — the handler refuses a successful empty result", () => {
   });
 
   it("names the offending identifier", async () => {
-    const { reg } = registry(() => [], CATALOG);
+    // No catalog: nothing to resolve against, so the identifier is reported
+    // exactly as the caller supplied it.
+    const { reg } = registry(() => [], undefined);
     await expect(
       reg.execute("reporting", "reporting_get_data", {
         graphs: [{ name: "disk", identifier: "sda" }],
@@ -139,6 +141,21 @@ describe("#82 — the handler refuses a successful empty result", () => {
         page: 1,
       }),
     ).rejects.toThrow(/"sda"/);
+  });
+
+  it("says where a resolved identifier came from, so it is not one the caller never typed", async () => {
+    // With a catalog, "sda" resolves to the composite form — and if the data
+    // is still missing, naming only the resolved string would be confusing.
+    const { reg } = registry(() => [], CATALOG);
+    const err = await reg
+      .execute("reporting", "reporting_get_data", {
+        graphs: [{ name: "disk", identifier: "sda" }],
+        unit: "HOUR",
+        page: 1,
+      })
+      .catch((e: Error) => e);
+    expect((err as Error).message).toMatch(/a bare identifier was resolved/);
+    expect((err as Error).message).toContain('"sda" → ');
   });
 
   it("lists the valid identifiers, so the next call can be right", async () => {
@@ -219,7 +236,7 @@ describe("#82 — the refusal text", () => {
   });
 
   it("caps a long identifier list rather than dumping it", () => {
-    const many = Array.from({ length: 30 }, (_, i) => `sd${i} | Serial: X${i}`);
+    const many = Array.from({ length: 30 }, (_, i) => `sd${i} | Serial: FAKEX${i}`);
     const msg = missingGraphsError([{ name: "disk", identifier: "nope" }], new Map([["disk", many]]));
     expect(msg).toMatch(/and 18 more/);
   });
