@@ -36,10 +36,40 @@ const read = (rel: string) => readFileSync(resolve(REPO, rel), "utf8");
 
 const TIER1 = "dataset_delete";
 
+/**
+ * Unwrap a successful read, asserting the kind on the way through.
+ *
+ * ⚠ Deliberately NOT a cast. Since #86 a read can come back `unbindable`,
+ * `unreadable` or `no-hook`, and a cast would let a test that means to
+ * inspect live facts pass quietly against a result that carries none.
+ */
+/**
+ * Assert no token was MINTED.
+ *
+ * ⚠ Not `not.toContain("confirm_token")`. That was a proxy for "no token
+ * exists", and #86 broke the proxy: the new warning blocks explain that "no
+ * confirm_token is offered", so the bare substring now appears precisely when
+ * a token does NOT. `UNBOUND_APPROVAL_NOTE` has always named the parameter in
+ * prose for the same reason, so the collision was waiting to happen.
+ *
+ * The unambiguous marker is the minted form — the parameter followed by a
+ * quoted value, under tokenInstructions' own heading.
+ */
+function expectNoMintedToken(text: string): void {
+  expect(text).not.toContain('confirm_token: "');
+  expect(text).not.toContain("State at the time of this warning:");
+}
+
+function expectState(read: StateReadResult): FingerprintState {
+  expect(read.kind).toBe("state");
+  if (read.kind !== "state") throw new Error(`expected state, got ${read.kind}`);
+  return read.state;
+}
+
 function binderFor(state: () => FingerprintState, covered = [TIER1]): StateBinder {
   return {
     covers: (action) => covered.includes(action),
-    read: async () => state(),
+    read: async () => ({ kind: "state", state: state() }),
   };
 }
 
@@ -86,7 +116,7 @@ describe("the warning carries the state and a token bound to it", () => {
     const registry = registryWith(binderFor(() => stateWith({}), []));
     const warning = allText(await registry.execute("storage", TIER1, { id: "tank/x" }));
     expect(warning).toContain("HIGH-RISK OPERATION");
-    expect(warning).not.toContain("confirm_token");
+    expectNoMintedToken(warning);
   });
 
   it("still warns when the state read fails — the warning matters more than the binding", async () => {
@@ -98,7 +128,11 @@ describe("the warning carries the state and a token bound to it", () => {
     });
     const warning = allText(await registry.execute("storage", TIER1, { id: "tank/x" }));
     expect(warning).toContain("HIGH-RISK OPERATION");
-    expect(warning).not.toContain("confirm_token");
+    expectNoMintedToken(warning);
+    // And it now says WHY, which is the #86 change: an absent state block
+    // used to be the whole message.
+    expect(warning).toContain("COULD NOT BE READ");
+    expect(warning).toContain("state probe failed");
   });
 });
 
@@ -248,7 +282,7 @@ describe("every failure mode is distinguished, not collapsed into 'bad token'", 
       covers: () => true,
       read: async () => {
         if (fail) throw new Error("[EFAULT] gone");
-        return state;
+        return { kind: "state", state };
       },
     });
     const token = tokenFrom(await registry.execute("storage", TIER1, { id: "tank/x" }));
@@ -262,7 +296,14 @@ describe("every failure mode is distinguished, not collapsed into 'bad token'", 
       }),
     );
     expect(out).toContain("could not be checked");
-    expect(out).toContain("not readable at execution time");
+    // ⚠ Strengthened in #86 rather than relaxed. This used to assert the
+    // generic "not readable at execution time", which was returned for a
+    // misnamed parameter AND for a failed probe — two situations calling for
+    // opposite responses (fix your call vs. retry). The message now names
+    // which, so the assertion names it too.
+    expect(out).toContain("the state probe failed");
+    expect(out).toContain("[EFAULT] gone");
+    expect(out).toContain("not bound to any live state");
   });
 });
 
@@ -291,7 +332,7 @@ describe("an unbound approval is visible as unbound", () => {
       covers: () => true,
       read: async () => {
         reads += 1;
-        return stateWith({ snapshots: 3 });
+        return { kind: "state", state: stateWith({ snapshots: 3 }) };
       },
     });
     await registry.execute("storage", TIER1, { id: "tank/x", confirm: true, reason: "r" });
@@ -351,13 +392,13 @@ describe("the fingerprint facts are the ones that would mean 'a different thing'
         "pool.dataset.processes": [],
       }),
     );
-    const state = await binder.read("dataset_delete", { id: "tank/x" });
-    expect(state?.facts.created).toBe("1780675968");
-    expect(state?.facts.snapshots).toBe(1);
-    expect(state?.facts.newest_snapshot_txg).toBe("100");
+    const state = expectState(await binder.read("dataset_delete", { id: "tank/x" }));
+    expect(state.facts.created).toBe("1780675968");
+    expect(state.facts.snapshots).toBe(1);
+    expect(state.facts.newest_snapshot_txg).toBe("100");
     // Said out loud in the warning, because an approver cannot act on a fact
     // they are not shown.
-    expect(state?.summary.join("\n")).toContain("DIFFERENT dataset");
+    expect(state.summary.join("\n")).toContain("DIFFERENT dataset");
   });
 
   it("a disk's SERIAL is bound, because a device name can move to another disk", async () => {
@@ -368,11 +409,11 @@ describe("the fingerprint facts are the ones that would mean 'a different thing'
         "boot.get_disks": ["sdi"],
       }),
     );
-    const state = await binder.read("disk_wipe", { dev_name: "sdb", id: "sdb" });
-    expect(state?.facts.disk_serial).toBe("S4CMNG0KB36578E");
-    expect(state?.facts.in_pool).toBe(false);
-    expect(state?.facts.in_boot).toBe(false);
-    expect(state?.summary.join("\n")).toContain("DIFFERENT physical disk");
+    const state = expectState(await binder.read("disk_wipe", { dev_name: "sdb", id: "sdb" }));
+    expect(state.facts.disk_serial).toBe("S4CMNG0KB36578E");
+    expect(state.facts.in_pool).toBe(false);
+    expect(state.facts.in_boot).toBe(false);
+    expect(state.summary.join("\n")).toContain("DIFFERENT physical disk");
   });
 
   it("a pool's GUID is bound, not just its name or id", async () => {
@@ -385,11 +426,11 @@ describe("the fingerprint facts are the ones that would mean 'a different thing'
         "pool.processes": [],
       }),
     );
-    const state = await binder.read("pool_export", { id: 1, cascade: true, destroy: false });
+    const state = expectState(await binder.read("pool_export", { id: 1, cascade: true, destroy: false }));
     // A pool can be exported and a different one imported under the same name
     // and id; the guid is what notices.
-    expect(state?.facts.pool_guid).toBe("6887219571492688330");
-    expect(state?.facts.pool_name).toBe("tank");
+    expect(state.facts.pool_guid).toBe("6887219571492688330");
+    expect(state.facts.pool_name).toBe("tank");
   });
 
   it("an unreadable fact is recorded as unreadable, not omitted", async () => {
@@ -401,8 +442,8 @@ describe("the fingerprint facts are the ones that would mean 'a different thing'
         return [];
       },
     } as unknown as TrueNASClient);
-    const state = await binder.read("dataset_delete", { id: "tank/x" });
-    expect(state?.facts.exists).toBe("unreadable");
+    const state = expectState(await binder.read("dataset_delete", { id: "tank/x" }));
+    expect(state.facts.exists).toBe("unreadable");
   });
 
   it("covers() agrees with the switch that actually decides", async () => {
@@ -419,10 +460,14 @@ describe("the fingerprint facts are the ones that would mean 'a different thing'
     };
     for (const action of FINGERPRINTED_ACTIONS) {
       expect(binder.covers(action)).toBe(true);
-      expect(await binder.read(action, probeParams[action])).toBeDefined();
+      // ⚠ `kind === "state"`, not merely "defined". Since #86 every read
+      // returns an object, so `toBeDefined()` would now pass for an action
+      // the switch does not handle at all — the exact disagreement this test
+      // exists to catch would stop being catchable.
+      expect((await binder.read(action, probeParams[action])).kind).toBe("state");
     }
     expect(binder.covers("snapshot_delete")).toBe(false);
-    expect(await binder.read("snapshot_delete", { id: "tank/x@s" })).toBeUndefined();
+    expect((await binder.read("snapshot_delete", { id: "tank/x@s" })).kind).toBe("no-hook");
   });
 });
 

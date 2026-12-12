@@ -89,11 +89,93 @@ export interface FingerprintState {
  * registry still needs to know a token WAS offered, in order to say that the
  * approval it got was unbound.
  */
+/**
+ * What a state read produced.
+ *
+ * ⚠ This used to be `FingerprintState | undefined`, and the `undefined` was
+ * the defect (#86). Three different situations collapsed into it — the action
+ * has no hook, the hook has one but the caller did not name the target, and
+ * the read itself failed — and all three rendered identically: a complete
+ * approval invitation with no state block and no token.
+ *
+ * That is the worst possible place for an ambiguity. ~274 of this server's
+ * actions have no hook, so "no state block" IS the normal path, and the one
+ * signal that would have told a caller it had misnamed the target looked
+ * exactly like business as usual. A caller cannot act on a distinction it
+ * cannot see, so the distinction is now in the type.
+ */
+export type StateReadResult =
+  /** The live state, read successfully. An approval can be bound to it. */
+  | { kind: "state"; state: FingerprintState }
+  /**
+   * The action has a hook, but the parameter it binds to is not usable, so
+   * there is nothing to bind an approval to.
+   *
+   * ⚠ `reason` is prose per case rather than a shared sentence, because the
+   * tempting generalisation is FALSE. For three of the four hooks the binding
+   * parameter is required and wrongly-typed input fails Zod, so the call
+   * cannot succeed as written. But `snapshot_rollback` binds on an id
+   * CONTAINING "@", and `{id: "tank/data"}` is a perfectly valid
+   * `z.string()` — it validates, dispatches, and fails later at the
+   * middleware. So this gate is the only thing that can tell that caller
+   * anything, and a blanket "this call cannot validate" would be a lie in
+   * exactly the case where the warning matters most.
+   */
+  | { kind: "unbindable"; parameter: string; reason: string }
+  /** No fingerprint hook for this action. The common case; not a problem. */
+  | { kind: "no-hook" }
+  /**
+   * The hook ran and threw.
+   *
+   * ⚠ Unreachable through all four current hooks — every middleware call in
+   * them is individually wrapped, and the consumer probes catch internally
+   * and return an `unavailable` list rather than throwing. It is kept as a
+   * distinct kind anyway, because the alternative is mapping a future hook's
+   * bug onto "no hook" and silently reproducing the ambiguity this type
+   * exists to remove. Tested with a stub binder, since no real hook can
+   * produce it.
+   */
+  | { kind: "unreadable"; detail: string };
+
 export interface StateBinder {
   /** Does this action have a fingerprint hook at all? */
   covers(action: string): boolean;
-  /** The state now, or undefined if it could not be read. */
-  read(action: string, params: Record<string, unknown>): Promise<FingerprintState | undefined>;
+  /** The state now, or why it could not be bound. */
+  read(action: string, params: Record<string, unknown>): Promise<StateReadResult>;
+}
+
+/**
+ * The warning block for an action whose approval cannot be bound.
+ *
+ * Deliberately says what is MISSING and what the consequence is, and stops
+ * there. It does not tell the caller the call will fail validation — see the
+ * `unbindable` note above for why that would be false for one of the four.
+ */
+export function describeUnbindable(action: string, parameter: string, reason: string): string[] {
+  return [
+    `⚠ THE LIVE STATE FOR ${action} COULD NOT BE READ: ${reason}`,
+    "",
+    `  This action normally binds an approval to the live state of its target — the`,
+    `  serial, the guid, the snapshot count — so that approving it approves a`,
+    `  specific thing rather than a name. That did not happen here, because`,
+    `  "${parameter}" is not usable as given.`,
+    "",
+    `  So no confirm_token is offered, and confirming this call would approve an`,
+    `  operation whose target was never identified. Fix "${parameter}" and call`,
+    `  again to get a bound approval.`,
+  ];
+}
+
+/** The block for a hook that ran and threw. */
+export function describeUnreadableState(action: string, detail: string): string[] {
+  return [
+    `⚠ THE LIVE STATE FOR ${action} COULD NOT BE READ: the state probe failed.`,
+    `  (${detail})`,
+    "",
+    `  This is a fault in reading the state, NOT a problem with your parameters.`,
+    `  No confirm_token is offered, so an approval given now would not be bound`,
+    `  to anything. Retrying may succeed.`,
+  ];
 }
 
 /**

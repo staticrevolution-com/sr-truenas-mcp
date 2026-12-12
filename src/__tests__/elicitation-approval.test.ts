@@ -9,7 +9,7 @@ import {
   type ApprovalRequest,
   type Approver,
 } from "../approval.js";
-import type { FingerprintState, StateBinder } from "../confirmation.js";
+import type { FingerprintState, StateBinder, StateReadResult } from "../confirmation.js";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (rel: string) => readFileSync(resolve(REPO, rel), "utf8");
@@ -64,9 +64,12 @@ function fakeApprover(
 
 const binder: StateBinder = {
   covers: (a) => a === TIER1,
-  read: async (): Promise<FingerprintState> => ({
-    summary: ["  dataset: tank/x", "  snapshots: 3"],
-    facts: { snapshots: 3 },
+  read: async (): Promise<StateReadResult> => ({
+    kind: "state",
+    state: {
+      summary: ["  dataset: tank/x", "  snapshots: 3"],
+      facts: { snapshots: 3 },
+    },
   }),
 };
 
