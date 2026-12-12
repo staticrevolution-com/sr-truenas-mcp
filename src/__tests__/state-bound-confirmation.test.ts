@@ -404,13 +404,13 @@ describe("the fingerprint facts are the ones that would mean 'a different thing'
   it("a disk's SERIAL is bound, because a device name can move to another disk", async () => {
     const binder = makeStateBinder(
       clientReturning({
-        "disk.query": [{ name: "sdb", serial: "S4CMNG0KB36578E", size: 500107862016 }],
+        "disk.query": [{ name: "sdb", serial: "FAKESERIAL00001", size: 500107862016 }],
         "pool.get_disks": ["nvme0n1"],
         "boot.get_disks": ["sdi"],
       }),
     );
     const state = expectState(await binder.read("disk_wipe", { dev_name: "sdb", id: "sdb" }));
-    expect(state.facts.disk_serial).toBe("S4CMNG0KB36578E");
+    expect(state.facts.disk_serial).toBe("FAKESERIAL00001");
     expect(state.facts.in_pool).toBe(false);
     expect(state.facts.in_boot).toBe(false);
     expect(state.summary.join("\n")).toContain("DIFFERENT physical disk");
@@ -420,7 +420,8 @@ describe("the fingerprint facts are the ones that would mean 'a different thing'
     const binder = makeStateBinder(
       clientReturning({
         "pool.query": [
-          { id: 1, name: "tank", guid: "6887219571492688330", status: "ONLINE", healthy: true },
+          // ⚠ guid is synthetic: the real one identifies the operator's pool.
+          { id: 1, name: "tank", guid: "1111111111111111111", status: "ONLINE", healthy: true },
         ],
         "pool.attachments": [],
         "pool.processes": [],
@@ -429,7 +430,7 @@ describe("the fingerprint facts are the ones that would mean 'a different thing'
     const state = expectState(await binder.read("pool_export", { id: 1, cascade: true, destroy: false }));
     // A pool can be exported and a different one imported under the same name
     // and id; the guid is what notices.
-    expect(state.facts.pool_guid).toBe("6887219571492688330");
+    expect(state.facts.pool_guid).toBe("1111111111111111111");
     expect(state.facts.pool_name).toBe("tank");
   });
 
