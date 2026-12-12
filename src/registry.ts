@@ -55,6 +55,9 @@ function filterToolResult(result: unknown, action: string, maxBytes: number): un
     Array.isArray((result as { content?: unknown }).content)
   ) {
     const envelope = result as { content: unknown[]; [key: string]: unknown };
+    // Set when any block trips the cap, so the envelope below can say so on
+    // `isError` instead of leaving a machine caller to recognise prose.
+    let withheld: { bytes: number; limit: number } | undefined;
     const content = envelope.content.map((item) => {
       if (
         item &&
@@ -66,13 +69,45 @@ function filterToolResult(result: unknown, action: string, maxBytes: number): un
         const filtered = filterJsonText(textItem.text);
         // The cap is applied per text block, after filtering and scrubbing.
         // Exempt actions keep their own budget — see RESPONSE_CAP_EXEMPT.
-        const capped = RESPONSE_CAP_EXEMPT.has(action)
-          ? filtered
-          : capResponseText(filtered, maxBytes);
-        return { ...textItem, text: capped };
+        if (RESPONSE_CAP_EXEMPT.has(action)) {
+          return { ...textItem, text: filtered };
+        }
+        const capped = capResponseText(filtered, maxBytes);
+        if (capped.withheld) {
+          // First withhold wins. A result with several over-cap blocks is one
+          // failed call, not several, and the first block's numbers are the
+          // ones a caller reading top-down will act on.
+          withheld ??= { bytes: capped.bytes, limit: capped.limit };
+        }
+        return { ...textItem, text: capped.text };
       }
       return item;
     });
+    if (withheld) {
+      // ⚠ `isError: true` because THE CALLER GOT NO DATA. The refusal is
+      // deliberate and the server is healthy, which is why this read as a
+      // success for six days — but "the server is fine" and "your call
+      // returned what you asked for" are different claims, and only the
+      // second one is what an absent `isError` asserts. A non-interactive
+      // caller has no other way to tell refusal text from data: charm's
+      // retention sweep JSON-decoded this response, failed on the `R` of
+      // `RESPONSE WITHHELD`, and could only report NOT ASSESSED.
+      //
+      // `structuredContent` mirrors the gateway's own shape for exactly this
+      // problem (`backend_unavailable`), so a client that already branches on
+      // `code` needs no new parsing to branch on this.
+      return {
+        ...envelope,
+        content,
+        isError: true,
+        structuredContent: {
+          code: "response_withheld",
+          action,
+          bytes: withheld.bytes,
+          limit: withheld.limit,
+        },
+      };
+    }
     return { ...envelope, content };
   }
   // Non-envelope return (defensive — current handlers always wrap in content).

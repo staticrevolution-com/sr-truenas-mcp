@@ -7,7 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Nothing yet.
+### Fixed
+
+- **A withheld over-cap response reported itself as a success** (#99). The
+  response cap (added in 1.7.0) refuses an over-cap answer with explanatory
+  text, and returned it with no `isError` — which asserts the call delivered
+  what was asked for. It had not. A result now carries `isError: true` and
+  `structuredContent` `{code: "response_withheld", action, bytes, limit}`, so
+  a non-interactive caller branches on a flag rather than on prose, and gets
+  the two numbers it needs to pick a smaller page. ⚠ Found live: a retention
+  sweep JSON-decoded the refusal, failed on the `R` of `RESPONSE WITHHELD`,
+  and could only report its check *not assessed*. It failed safe by luck —
+  the refusal happens not to be JSON; a caller testing for an array instead
+  would have read "no data" as "no snapshots", which for a retention check is
+  the answer that licenses doing nothing. The text also opened with "nothing
+  failed", which is now corrected: the server being healthy and the caller
+  getting its answer are different claims. The shape deliberately mirrors
+  `sr-mcp-gateway`'s own `backend_unavailable` result, so a client already
+  branching on `code` needs no new parsing. ⚠ Scope: the cap only. A
+  confirm-gate warning is still **not** an error — it is a protocol step the
+  caller is expected to answer, and flagging it would make every
+  destructive-action handshake render as a failure.
 
 ## [1.8.0] — 2026-12-12
 
@@ -32,6 +52,13 @@ worth keeping.
   `{value, rawvalue, source, parsed}` while `zfs.resource.query` returns
   `{value, raw, source}` with **no `parsed`** — so a caller reading
   `node.used` gets `undefined` and parses it as 0.
+  ⚠ **This is a size change for whole-pool callers, which this entry did not
+  originally say.** Asking for the properties took a `snapshot_list` row from
+  ~346 to ~910 bytes, so the number of rows that fits the 256 KiB response cap
+  fell from roughly 750 to roughly 280. The cap itself is unchanged and dates
+  from 1.7.0 — a whole-pool call was already over it — but a *paged* caller
+  using a page size between those two figures worked on 1.7.0 and is refused
+  here. Page at or below 280 rows, or pass `properties: []` for identity only.
 
 - **A snapshot address was rejected with a list of legal characters**
   instead of being named (#81, #91). ⚠ The issue's premise was false: the
