@@ -250,6 +250,7 @@ export function resolveIdentifier(
 export function missingGraphsError(
   missing: RequestedGraph[],
   available: Map<string, string[]>,
+  note?: string,
 ): string {
   const lines: string[] = [
     `reporting_get_data: ${missing.length === 1 ? "a requested graph" : `${missing.length} requested graphs`} returned no data.`,
@@ -275,6 +276,95 @@ export function missingGraphsError(
       lines.push(`    "${req.name}" publishes no identifiers — omit the identifier entirely.`);
     }
   }
+  if (note !== undefined) lines.push("", note);
   lines.push("", "Call reporting_graphs to list graph names and their identifiers.");
   return lines.join("\n");
+}
+
+/** One entry of `reporting.netdata_graphs`. */
+export interface GraphCatalogEntry {
+  name?: string;
+  identifiers?: string[] | null;
+}
+
+/**
+ * Does this request need the catalog read at all?
+ *
+ * ⚠ This is the whole cost control. Resolution costs one extra middleware
+ * call (~230ms warm, measured 2026-12-12), and it must be paid only by a
+ * request that would otherwise get a wrong answer — never by a well-formed
+ * one. A caller passing the full composite identifier makes no extra call.
+ */
+export function needsIdentifierResolution(requested: RequestedGraph[]): boolean {
+  return requested.some(
+    (g) => typeof g.identifier === "string" && looksBareIdentifier(g.identifier),
+  );
+}
+
+/**
+ * Substitute full composite identifiers for bare leading segments.
+ *
+ * Returns the rewritten request plus a note per substitution, or an
+ * `ambiguous` refusal. An identifier that resolves to nothing is left
+ * UNCHANGED on purpose: the post-call verification then reports it with the
+ * valid list, so there is one failure path rather than two that can drift.
+ */
+export function resolveRequestedGraphs(
+  requested: RequestedGraph[],
+  catalog: GraphCatalogEntry[],
+):
+  | { kind: "resolved"; graphs: RequestedGraph[]; notes: string[] }
+  | { kind: "ambiguous"; name: string; wanted: string; candidates: string[] } {
+  const notes: string[] = [];
+  const graphs: RequestedGraph[] = [];
+
+  for (const req of requested) {
+    if (typeof req.identifier !== "string" || !looksBareIdentifier(req.identifier)) {
+      graphs.push(req);
+      continue;
+    }
+    const entry = catalog.find((g) => g.name === req.name);
+    const available = entry?.identifiers ?? [];
+    const outcome = resolveIdentifier(available, req.identifier);
+
+    if ("ambiguous" in outcome) {
+      // Picking the first would reintroduce exactly the class of bug this
+      // change exists to remove: a plausible answer to a question the caller
+      // did not ask. Measured on this fleet every leading segment is unique,
+      // so this is a guard against a future shape, not a current one.
+      return {
+        kind: "ambiguous",
+        name: req.name,
+        wanted: req.identifier,
+        candidates: outcome.ambiguous,
+      };
+    }
+    if (outcome.resolved !== null && outcome.resolved !== req.identifier) {
+      notes.push(
+        `  ${req.name}: "${req.identifier}" → "${outcome.resolved}"`,
+      );
+      graphs.push({ ...req, identifier: outcome.resolved });
+      continue;
+    }
+    graphs.push(req);
+  }
+
+  return { kind: "resolved", graphs, notes };
+}
+
+/** The refusal for a bare identifier matching more than one series. */
+export function ambiguousIdentifierError(
+  name: string,
+  wanted: string,
+  candidates: string[],
+): string {
+  return [
+    `reporting_get_data: "${wanted}" matches ${candidates.length} identifiers of graph "${name}", so it is ambiguous.`,
+    "",
+    "Refusing rather than choosing: returning one of these would be a plausible",
+    "answer to a question you did not ask, which is the failure this resolution",
+    "exists to prevent. Pass one of these verbatim:",
+    "",
+    ...candidates.map((c) => `  ${c}`),
+  ].join("\n");
 }

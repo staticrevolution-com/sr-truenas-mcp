@@ -7,6 +7,10 @@ import {
   shapeReportingResult,
   missingGraphs,
   missingGraphsError,
+  needsIdentifierResolution,
+  resolveRequestedGraphs,
+  ambiguousIdentifierError,
+  type GraphCatalogEntry,
   type ReportingGraph,
   type RequestedGraph,
 } from "../reporting.js";
@@ -472,7 +476,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
               .string()
               .optional()
               .describe(
-                "Graph identifier, EXACTLY as reporting_graphs lists it — for disks this is a composite string, not a device name ('sda | Type: HDD | Model: ... | Serial: ...'). Only disk, interface, disktemp and upsvoltage take one; omit it for every other graph.",
+                "Graph identifier. A bare device name ('sda') is accepted and resolved to the full composite string reporting_graphs publishes ('sda | Type: HDD | Model: ... | Serial: ...'); passing the composite form directly avoids one extra ~230ms lookup. A bare name matching more than one series is refused, not guessed. Only disk, interface, disktemp and upsvoltage take an identifier; omit it for every other graph.",
               ),
           })
         )
@@ -531,7 +535,53 @@ export function register(server: McpServer, client: TrueNASClient): void {
           `reporting_get_data: 'end' (${end}) must be after 'start' (${start}); both are epoch seconds.`
         );
       }
-      const result = await client.call("reporting.get_data", [graphs, query]);
+      // ── Lazy identifier resolution ────────────────────────────────────
+      //
+      // A bare device name ("sda") is the obvious thing to pass: it is what
+      // disk_query and the SMART actions accept, and what this parameter's
+      // own description used to promise. The middleware wants the full
+      // composite string and answers a bare one with an empty list.
+      //
+      // ⚠ The catalog read costs ~230ms warm (measured 2026-12-12), so it is
+      // taken ONLY when an identifier actually looks bare. A caller passing
+      // the composite string makes no extra call — the cost falls solely on
+      // requests that today get a wrong answer.
+      let requested = graphs as RequestedGraph[];
+      let resolutionNote: string | undefined;
+      if (needsIdentifierResolution(requested)) {
+        try {
+          const catalog = (await client.call("reporting.netdata_graphs")) as GraphCatalogEntry[];
+          const outcome = resolveRequestedGraphs(requested, catalog);
+          if (outcome.kind === "ambiguous") {
+            throw new Error(
+              ambiguousIdentifierError(outcome.name, outcome.wanted, outcome.candidates),
+            );
+          }
+          requested = outcome.graphs;
+          if (outcome.notes.length > 0) {
+            // If a substitution happened and the result is STILL empty, the
+            // refusal below would otherwise name an identifier the caller
+            // never typed. Say where it came from.
+            resolutionNote = [
+              "Note: a bare identifier was resolved against reporting_graphs before this call:",
+              ...outcome.notes,
+            ].join("\n");
+          }
+        } catch (err) {
+          if (err instanceof Error && err.message.startsWith("reporting_get_data:")) throw err;
+          // The resolver failed, not the query. Carry on with what the caller
+          // gave us so the ORIGINAL outcome surfaces, rather than replacing a
+          // real finding with a resolver error — but say the resolution never
+          // happened, so a subsequent empty result is not mistaken for a
+          // resolved-and-still-missing one.
+          resolutionNote =
+            "⚠ Identifier resolution was attempted and failed (reporting_graphs could not be " +
+            "read), so the identifier above was sent exactly as supplied. If it was a bare " +
+            "device name, that alone explains the empty result.";
+        }
+      }
+
+      const result = await client.call("reporting.get_data", [requested, query]);
 
       // A requested graph that came back with NOTHING is a defect report, not
       // a reading. The middleware answers an unmatched identifier with an
@@ -543,7 +593,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
       // catches this: the call SUCCEEDED, so no error handling would ever
       // have fired. A disk that exists has reporting data.
       const returned = (Array.isArray(result) ? result : [result]) as ReportingGraph[];
-      const absent = missingGraphs(graphs as RequestedGraph[], returned);
+      const absent = missingGraphs(requested, returned);
       if (absent.length > 0) {
         // Name the valid identifiers, not just the invalid one. This read is
         // on the failure path only, so a well-formed query never pays for it.
@@ -562,7 +612,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
           // with a resolver error. The refusal below is still correct and
           // still actionable; it simply cannot list the valid values.
         }
-        throw new Error(missingGraphsError(absent, available));
+        throw new Error(missingGraphsError(absent, available, resolutionNote));
       }
 
       const shaped = shapeReportingResult(result, detail, max_points);
