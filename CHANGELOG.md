@@ -53,12 +53,12 @@ answer that licenses doing nothing.
   Each now returns `isError: true` with `structuredContent`
   `{code, action}`, where `code` is one of `read_only_withheld`,
   `unknown_category`, `unknown_action`, `wrong_category`,
-  `validation_failed`. ⚠ **Render-path change:** these now render as failed
+  `validation_failed`. **Render-path change:** these now render as failed
   tool calls in a client, where they previously rendered as successful ones.
-  🔑 The code is per cause rather than a single flag because the fix differs:
+  The code is per cause rather than a single flag because the fix differs:
   a wrong name is fixed by discovery, bad parameters by re-reading the
   schema, and a read-only refusal is **not fixable by the caller at all** —
-  only by the operator restarting the server. ⚠ The promotion keys on the
+  only by the operator restarting the server. The promotion keys on the
   **code**, never on the presence of an `error` key: `job_list` legitimately
   returns an `error` field per job, and this project has already shipped one
   bug from treating `error`-anywhere as a failure. The discriminator for the
@@ -71,11 +71,11 @@ answer that licenses doing nothing.
   fine. Both now return `isError: true` with `structuredContent`: a fresh
   refusal is `approval_declined`, and a decline replayed from the #87 store
   against a re-send is `approval_declined_remembered`, carrying `age_ms`.
-  🔑 The two codes differ because "you were refused" and "you were ALREADY
+  The two codes differ because "you were refused" and "you were ALREADY
   refused and re-sent anyway" are different things to log, and `age_ms` is the
   one fact a caller cannot derive — the refusal comes from memory, so without
   it there is no telling a refusal just earned from one inherited minutes ago.
-  ⚠ **Render-path change:** a decline now renders as a failed tool call. That
+  **Render-path change:** a decline now renders as a failed tool call. That
   is the point: it is a human saying no, and an absent `isError` invited the
   caller to proceed as though the action had happened.
 - **The `detail`+execute refusal gained a code** (#103),
@@ -102,16 +102,16 @@ answer that licenses doing nothing.
   what was asked for. It had not. A result now carries `isError: true` and
   `structuredContent` `{code: "response_withheld", action, bytes, limit}`, so
   a non-interactive caller branches on a flag rather than on prose, and gets
-  the two numbers it needs to pick a smaller page. ⚠ Found live: a retention
+  the two numbers it needs to pick a smaller page. Found live: a retention
   sweep JSON-decoded the refusal, failed on the `R` of `RESPONSE WITHHELD`,
   and could only report its check *not assessed*. It failed safe by luck —
   the refusal happens not to be JSON; a caller testing for an array instead
   would have read "no data" as "no snapshots", which for a retention check is
   the answer that licenses doing nothing. The text also opened with "nothing
   failed", which is now corrected: the server being healthy and the caller
-  getting its answer are different claims. The shape deliberately mirrors
-  `sr-mcp-gateway`'s own `backend_unavailable` result, so a client already
-  branching on `code` needs no new parsing. ⚠ Scope: the cap only. A
+  getting its answer are different claims. The shape deliberately mirrors the
+  `backend_unavailable` result an MCP gateway returns for an unreachable
+  backend, so a client already branching on `code` needs no new parsing. Scope: the cap only. A
   confirm-gate warning is still **not** an error — it is a protocol step the
   caller is expected to answer, and flagging it would make every
   destructive-action handshake render as a failure.
@@ -136,16 +136,16 @@ answer that licenses doing nothing.
   because those read live state using the caller's own dataset. It fails
   closed at boot, including the case that matters most: fence data set with
   the mode *unset* refuses to start rather than running unfenced.
-  ⚠ A fenced process registers **no MCP resources** — they hold their own
+  A fenced process registers **no MCP resources** — they hold their own
   middleware calls, so the gate in `execute()` never sees them, and one of
-  them returns every dataset on the box. ⚠ Lists are bounded on the *result*
+  them returns every dataset on the box. Lists are bounded on the *result*
   rather than the query, because both list filters are optional and an absent
   one means everything; a payload whose rows cannot be attributed to a dataset
-  is withheld rather than returned. ⚠ A snapshot id must name exactly one
+  is withheld rather than returned. A snapshot id must name exactly one
   snapshot — one `@` and a strict character set on both halves — because ZFS
   accepts ranges (`a%b`) and comma lists, either of which lets one id name
   several; `@`, `#` and `%` are refused inside a dataset path too, so a
-  snapshot id cannot reach an action expecting a dataset. ⚠ `snapshot_list`
+  snapshot id cannot reach an action expecting a dataset. `snapshot_list`
   requires a dataset on a fenced backend although the action itself does not:
   `limit`/`offset` are applied by the server while the fence filters the page
   returned, so an unscoped query yields a page of the whole pool narrowed to
@@ -159,7 +159,7 @@ row set, a silently absent state block, a plain success — which is why none of
 them had been noticed from the outside. The theme is that a wrong answer
 announces itself and a vacuous one does not.
 
-⚠ Every one of the three storage issues in this release contained a factual
+Every one of the three storage issues in this release contained a factual
 error in its own write-up, found by measuring before implementing. Those
 corrections are recorded per item below, because the measurement is the part
 worth keeping.
@@ -169,12 +169,12 @@ worth keeping.
 - **`snapshot_list` / `snapshot_get` returned an empty properties object**
   where space accounting was asked for (#80, #90). `extra.properties` is
   honoured on both `pool.snapshot.query` and `get_instance`; a top-level
-  `options.properties` is refused by the middleware. ⚠ The two property
+  `options.properties` is refused by the middleware. The two property
   shapes differ and nothing says so: `pool.snapshot.*` returns
   `{value, rawvalue, source, parsed}` while `zfs.resource.query` returns
   `{value, raw, source}` with **no `parsed`** — so a caller reading
   `node.used` gets `undefined` and parses it as 0.
-  ⚠ **This is a size change for whole-pool callers, which this entry did not
+  **This is a size change for whole-pool callers, which this entry did not
   originally say.** Asking for the properties took a `snapshot_list` row from
   ~346 to ~910 bytes, so the number of rows that fits the 256 KiB response cap
   fell from roughly 750 to roughly 280. The cap itself is unchanged and dates
@@ -183,14 +183,14 @@ worth keeping.
   here. Page at or below 280 rows, or pass `properties: []` for identity only.
 
 - **A snapshot address was rejected with a list of legal characters**
-  instead of being named (#81, #91). ⚠ The issue's premise was false: the
+  instead of being named (#81, #91). The issue's premise was false: the
   middleware already refuses a snapshot path on `zfs.resource.query` by name,
   so the proposed `validateZfsResourceName` would have weakened a validator
   shared by eight call sites to fix nothing. `validateDatasetName` is
   unchanged; only the message is.
 
 - **A reporting graph that came back with nothing reported success** (#82,
-  #92). ⚠ Worse than the issue described, measured with a positive control:
+  #92). Worse than the issue described, measured with a positive control:
   within one graph name, **one unmatched identifier returns zero rows for the
   whole group** — two good identifiers return two rows, one good plus one
   bogus returns none. That is silent data loss, not an ambiguous empty. A
@@ -207,7 +207,7 @@ worth keeping.
 - **A state-bound approval that could not be bound said nothing about it**
   (#86, #94). The state block and `confirm_token` were simply absent, which
   is indistinguishable from an action that has no fingerprint hook. The
-  refusal now names the parameter and why it was unusable. ⚠ The issue
+  refusal now names the parameter and why it was unusable. The issue
   implied validation would catch these anyway; for `snapshot_rollback` it
   does not — it binds on an id *containing* `@`, so `{id: "tank/data"}` is a
   valid string that validates and dispatches. The text therefore never claims
@@ -217,11 +217,11 @@ worth keeping.
   `declinedText()` has always said *"do NOT re-send it with `confirm: true`"*,
   and nothing enforced it: the elicitation path is reached only when `confirm`
   is absent, so a re-send carrying it skipped the approver and executed as an
-  ordinary success. 🔑 A caller doing this is behaving exactly as the gate's
+  ordinary success. A caller doing this is behaving exactly as the gate's
   own instructions describe — the wording was both the prevention and the
   suggestion. A decline is now recorded against the same fingerprint the
   confirm token derives, for the same 10-minute TTL; changed state is a new
-  question and re-asks. ⚠ Not an authorization control: a caller that never
+  question and re-asks. Not an authorization control: a caller that never
   elicits never acquires a decline to be bound by.
 
 ### Security
@@ -234,7 +234,7 @@ worth keeping.
   `FAKE`, in both the composite and lowercase-property forms, with a hashed
   two-value denylist beside it.
 
-  ⚠ The first version of that gate was **case-sensitive** and missed a real
+  The first version of that gate was **case-sensitive** and missed a real
   serial in the `serial:` property form in an adjacent file while reporting
   the whole tree clean — because its positive control used only the synthetic
   values just written. A control built from what you already know cannot find
@@ -286,13 +286,13 @@ opt-in mode.
   dataset `creation` (because the same name is not the same dataset), disk
   `serial`, pool `guid`, the newest snapshot's `createtxg`, and the dependant
   set. Presenting the token on the confirming call re-reads the state and
-  annotates the result if it moved. ⚠ **Warn-only:** drift annotates, it does
+  annotates the result if it moved. **Warn-only:** drift annotates, it does
   not refuse. `FAIL_CLOSED_ON_DRIFT` in `src/confirmation.ts` is the single
   flip, read in exactly one place, and it ships `false`.
 - **Human approval through MCP elicitation** (#75). Where the client
   advertises `elicitation.form`, an unconfirmed tier 1 or tier 2 call asks a
   person directly, with the **same** warning text the handshake returns, and
-  executes on approval without `confirm` ever being supplied. ⚠ Elicitation
+  executes on approval without `confirm` ever being supplied. Elicitation
   is an **addition, never a precondition**: no capability, an error, or no
   answer within two minutes all fall back to the existing handshake. A
   *decline* does not — it refuses, and says explicitly not to re-send the
@@ -307,14 +307,14 @@ opt-in mode.
   TrueNAS API key, named in a test. `TRUENAS_MAX_RESPONSE_BYTES` (default
   256 KiB, `0` disables) **withholds** an over-cap response rather than
   truncating it, because truncated JSON can parse as something smaller that
-  looks complete. ⚠ Scrubbing runs *before* the cap: cutting first would
+  looks complete. Scrubbing runs *before* the cap: cutting first would
   leave a credential straddling the cut unmatched. `filesystem_get` is
   exempt, since its caller sets `max_bytes`.
 - **A manually dispatched read-only check against a real TrueNAS** (#76).
   `.github/workflows/integration-readonly.yml` plus
   `scripts/integration-readonly.mjs`: 23 checks — the read-only fence, with
   four destructive actions asserted **absent**, and 18 tier-3 reads with
-  shape assertions. ⚠ Read-only twice over by design: the server runs with
+  shape assertions. Read-only twice over by design: the server runs with
   `TRUENAS_READ_ONLY=1` *and* the key is expected to be a `READONLY_ADMIN`
   one, so the two fail in opposite directions. It logs no response bodies and
   caps error text at 200 characters, because this repository and its Actions
@@ -351,7 +351,7 @@ opt-in mode.
   is *reported*; the key is random per process and never persisted, so a
   token does not survive a restart, deliberately, because the state it
   described cannot be vouched for afterwards.
-- ⚠ A declined elicitation is enforced in **prose only**. Measured during
+- A declined elicitation is enforced in **prose only**. Measured during
   this release: a caller that re-sends the same call with `confirm: true`
   never reaches the elicitation block at all, so the decline is never
   consulted and the result is indistinguishable from a legitimate approval.
@@ -428,7 +428,7 @@ opt-in mode.
   mistaken for a job that returned nothing. Structured results pass through
   unchanged.
 
-  ⚠ **This is a shape rule, not a list of dangerous methods**, and two
+  **This is a shape rule, not a list of dangerous methods**, and two
   measurements say a list cannot work. Of the 105 `@job` methods on TrueNAS
   27.0 (out of 837 total), exactly three return a bare string —
   `pool.dataset.export_key` (the key), `audit.export` (a path),
@@ -437,7 +437,7 @@ opt-in mode.
   return schema is **untyped**: it proxies another job's result, so no method
   name predicts what any of its records carries.
 
-  ⚠ **Scope note, because it is what made the finding possible.** The
+  **Scope note, because it is what made the finding possible.** The
   enumeration covered the MIDDLEWARE's job methods via `core.get_methods`, not
   this server's 24 job-starting call sites. `job_get` queries by id against
   the whole system and reaches jobs started from the web UI or the API, and
@@ -535,7 +535,7 @@ opt-in mode.
   `logs_path`. None is returned. `progress` is rebuilt field-by-field because
   `progress.extra` is arbitrary job-set payload.
 
-  ⚠ It is an **allowlist, not a denylist**, so a field a later TrueNAS release
+  It is an **allowlist, not a denylist**, so a field a later TrueNAS release
   adds is excluded by default rather than passed through until someone
   notices. None of the jobs present on the box when this was measured happened
   to carry a credential, which is precisely why a denylist tuned to observed
@@ -588,7 +588,7 @@ opt-in mode.
   to poll. `dataset_delete` also validates its dataset name now, which
   `CLAUDE.md` already claimed happened on every ZFS-side handler.
 
-  ⚠ The full warning lives in the **action** description, not the parameter
+  The full warning lives in the **action** description, not the parameter
   description, because `listActions` truncates a parameter description at 97
   characters — and in a single-dispatcher server that listing is the only
   channel by which a model learns an action's parameters. A long caveat there
@@ -647,11 +647,11 @@ opt-in mode.
     `:v1.0.0`; `docs/FIELD-REPORT-2026-08-21` called bug 2 unreleased when it
     shipped in 1.2.1; `CLAUDE.md` called that whole report open with no fixes
     landed, three months after all three shipped.
-  - `CLAUDE.md` linked to `../sr-mcp-gateway/docs/*.md`, which resolves only in
-    a local sibling checkout and 404s for every reader of this public repo.
+  - `CLAUDE.md` linked to a sibling repository's docs by relative path, which
+    resolves only in a local checkout of both and 404s for every reader here.
 
 - **`docs/TOOL-SURFACE-EVALUATION.md` is marked as dated rather than
-  rewritten.** Its body keeps the 2026-05-18 figures. ⚠ The note also flags
+  rewritten.** Its body keeps the 2026-05-18 figures. The note also flags
   that its central argument — that one dispatcher tool makes a per-token grant
   all-or-nothing — predates the gateway gaining finer-grained controls, so the
   recommendation should be re-derived before being cited.
@@ -706,7 +706,7 @@ opt-in mode.
   Three consecutive PRs corrected an adjacent claim and left these, because
   each time they were the next-door subject.
 
-  🔑 **The number was ungatable, which is why it kept decaying.** Counting
+  **The number was ungatable, which is why it kept decaying.** Counting
   `it(` and `test(` calls gives 329; the suite reports 383, because the
   `it.each(...)` calls expand. Expanding them statically means evaluating
   array literals, one of which is a variable declared above its call — so the
@@ -734,7 +734,7 @@ opt-in mode.
   version matched 6 and 23 alike and would have held someone else's number to
   ours, so there is a control for that too.
 
-  ⚠ `CHANGELOG.md` and the `PLAN-*` files are deliberately out of scope. They
+  `CHANGELOG.md` and the `PLAN-*` files are deliberately out of scope. They
   state counts as of a dated release and are correct **as history**; gating
   them would mean rewriting the record every time the suite grows.
 
@@ -792,7 +792,7 @@ opt-in mode.
   assertion, so the emptiness guard is independently necessary rather than
   decoration.
 
-  ⚠ `engines` is deliberately outside this set, for the reason given above.
+  `engines` is deliberately outside this set, for the reason given above.
 
 - **A `Docker image` CI job**, for the half of that gate a unit test cannot
   reach. `release.yml` fires only on `release: published`, so until now nothing
@@ -863,7 +863,7 @@ opt-in mode.
   9 versions changed, 0 added, 0 removed, **no major version changes**, and
   every entry still resolves from `registry.npmjs.org`.
 
-  ⚠ **Only two of the five are on a code path this server can execute, and the
+  **Only two of the five are on a code path this server can execute, and the
   reachable one is not the one the advisory text makes sound worst.** This
   server speaks **stdio only** — `src/mcp-adapter.ts` imports
   `StdioServerTransport` and nothing else, and the built output contains no
@@ -885,7 +885,7 @@ opt-in mode.
   The evidence is on the release page: **v1.4.2 ships an asset named
   `sr-truenas-mcp-1.4.0.tgz`**.
 
-  ⚠ **Note which half was fine.** The deployed artifact is the image, so
+  **Note which half was fine.** The deployed artifact is the image, so
   `system_mcp_version` reported `1.4.2+3c01e90` — correct — throughout. The
   drift was in the release assets, never in production. A stale manifest
   invites the opposite conclusion, and the formula
@@ -905,7 +905,7 @@ opt-in mode.
   release here, so this is shape rather than live exposure — but this repo is
   public, and it is the pattern reviewers and scanners flag.
 
-  ⚠ **The new assertion step was one of four jobs doing it.** `binary` and
+  **The new assertion step was one of four jobs doing it.** `binary` and
   `npm-tarball` interpolated the tag straight into a `gh release upload`, and
   `docker` assigned it the same way; all three predate this change. Fixing only
   the new step would have left the identical pattern three jobs away in the
@@ -913,7 +913,7 @@ opt-in mode.
   `run:` block in the workflow, and is mutation-verified by reintroducing a
   single interpolation in an untouched job.
 
-  ⚠ **This makes the version bump mandatory at release time** — tagging
+  **This makes the version bump mandatory at release time** — tagging
   `v1.4.3` without bumping now fails the release with a message naming both
   values, instead of silently publishing mislabelled assets. Verified to
   discriminate in both directions, and the historical `v1.4.1`/`v1.4.2` tags
@@ -939,7 +939,7 @@ opt-in mode.
   covers. Mutation-verified — removing `zod` from `package.json` fails two
   assertions by name.
 
-  ⚠ Its first draft reported `server rejected` as an undeclared package,
+  Its first draft reported `server rejected` as an undeclared package,
   having matched the words `from "server rejected"` inside a **prose comment**
   in `client.ts`. A gate that names a package nobody imported is a gate
   someone switches off, so comments are now stripped **and** a specifier
@@ -965,7 +965,7 @@ opt-in mode.
 
 - **`snapshot_task_update` (tier 2)** — edit a periodic snapshot task in place.
 
-  🔑 **Its absence was not an inconvenience; it pushed a low-risk edit onto a
+  **Its absence was not an inconvenience; it pushed a low-risk edit onto a
   high-risk path.** The only MCP route to changing a task was
   `snapshot_task_delete` + `snapshot_task_create`, which briefly leaves the
   dataset tree with **no periodic snapshot task at all** (for `<pool>/apps`:
@@ -976,7 +976,7 @@ opt-in mode.
   later. If the delete succeeds and the create fails, all future snapshots for
   that tree are silently lost.
 
-  ⚠ **It forwards only the fields the caller supplied.**
+  **It forwards only the fields the caller supplied.**
   `pool.snapshottask.update` is a true partial update (every schema field
   optional; the 26.0 handler merges via `new = old.updated(data)`), so omitted
   fields are preserved. That is a property of the upstream method, not of this
@@ -1036,7 +1036,7 @@ Evidence is stated per item, because these were not equally well-founded:
   localises usage without pretending to size it. `stopped_because` separates
   "ran out of budget" from "hit the depth cap".
 
-  ⚠ **The budget is per child, not global.** With a shared budget the largest
+  **The budget is per child, not global.** With a shared budget the largest
   subtree consumed all of it and every sibling afterwards returned
   `entries: 0, truncated: true` — including one that really held 231 entries.
   Zeroes for non-empty trees is precisely the failure this action exists to
@@ -1069,19 +1069,20 @@ Evidence is stated per item, because these were not equally well-founded:
   the MCP straight to middleware. A dot-prefix rule is ruled out — `.ix-virt`
   *is* listed.
 
-  ⚠ **`dataset_get` behaviour is deliberately UNCHANGED.** An earlier revision
+  **`dataset_get` behaviour is deliberately UNCHANGED.** An earlier revision
   of this branch made it fall back to the ZFS namespace on ENOENT. That was
   re-scoped on review, for two reasons:
 
-  1. Hidden-by-default is the operator's stated preference — internal datasets
-     should not appear in ordinary enumeration.
-  2. **ENOENT from `dataset_get` is a cross-repo contract.** sr-charm's
-     dataset-conversion plan uses it as one of *three* independent absence
-     proofs when verifying `pool.dataset.delete`, specifically below ~1 GB where
-     pool-space deltas are noise. Softening it would make charm report a
-     destroyed dataset as still present, and an operator would conclude a
-     destroy had failed. The new `dataset_zfs_query` removes that coupling
-     entirely rather than documenting around it.
+  1. Hidden by default is the behaviour an operator expects — internal
+     datasets should not appear in ordinary enumeration.
+  2. **ENOENT from `dataset_get` means absent, and callers rely on it.** A
+     caller verifying that `pool.dataset.delete` actually destroyed something
+     needs an absence proof that does not depend on pool-space deltas, which
+     are noise below about 1 GB. If `dataset_get` fell back to the ZFS
+     namespace, such a caller would report a destroyed dataset as still
+     present, and an operator would conclude the destroy had failed. The new
+     `dataset_zfs_query` gives the ZFS namespace its own action rather than
+     overloading this one.
 
 - **Parameter errors name the key that was rejected, not just the one missing.**
   `dataset_get {"dataset": …}` reported only `id: expected string, received
@@ -1147,7 +1148,7 @@ enumerated 13 resources; `filesystem_disk_usage` on the Docker root completed
 — independently corroborating the sparse-file finding from the allocation side)
 while correctly truncating `overlay2`, `image` and `volumes`.
 
-⚠ **Not established:** that the 48,544 overlay2 directories are *orphaned* layers.
+**Not established:** that the 48,544 overlay2 directories are *orphaned* layers.
 That is **indicated, not measured** — entry counts are not sizes, and the bytes
 are not attributed between `overlay2` and `volumes`. A layer-to-image
 reconciliation would confirm it.
@@ -1162,7 +1163,7 @@ reconciliation would confirm it.
   no filter parameter, any `query_filters` a caller supplied were dropped by the
   registry's `.strip()` before reaching the handler.
 
-  🔑 **This is the `snapshot_list` defect in a different organ: correct iff what
+  **This is the `snapshot_list` defect in a different organ: correct iff what
   you wanted happened to fall inside the first 100 entries.** It is worse here,
   because the natural next step after listing a directory is to conclude
   something is **not there** — and a short answer reads as an answer, with no
@@ -1185,7 +1186,7 @@ reconciliation would confirm it.
   beyond the caller's limit, so `truncated` is a measurement rather than a
   guess, and `next_offset` advertises the continuation.
 
-  ⚠ Note this is a deliberately *different* decision from leaving
+  Note this is a deliberately *different* decision from leaving
   `dataset_get`'s default shape alone in the sibling PR. That was a **response
   size** problem — a usability cost. This is a **correctness** problem: a wrong
   answer that reads as a right one. Breaking the shape is justified for the
@@ -1218,7 +1219,7 @@ INVISIBLE to the default    : homelab-1, sr-7, sr-3, homelab-2, sr-4
 order                       : NOT sorted — readdir order
 ```
 
-⚠ **`filesystem_stat` on one of the invisible five returns a real DIRECTORY.**
+**`filesystem_stat` on one of the invisible five returns a real DIRECTORY.**
 That is the whole defect in one line: the listing said a volume was not there,
 and it was. Five of fourteen runners were unlistable, in an arbitrary order
 that made the gap look like a complete answer.
@@ -1234,7 +1235,7 @@ are in the invisible set above).
 explicit limit is honoured, then and now (`limit: 300` → 231 entries). The most
 likely explanation is that the limit never reached the handler — a string
 instead of a number, or nested where the registry's `.strip()` discarded it
-silently. ⚠ **That is the same failure as the dropped filter, one parameter
+silently. **That is the same failure as the dropped filter, one parameter
 over**, which makes the mechanism general rather than filter-specific: any
 parameter an action does not declare, or declares with a different type, is
 dropped without a word. Worth knowing beyond this action.
@@ -1270,7 +1271,7 @@ dropped without a word. Worth knowing beyond this action.
     `cronjob_run`, `rsync_task_run`, the five image-pulling `app_*` actions,
     `directory_services_cache_refresh`, plus the two below).
 
-  ⚠ **`docker_config_update` and `vm_stop` were reclassified from await to
+  **`docker_config_update` and `vm_stop` were reclassified from await to
   handle during review, on measurements this repo did not have.**
   `docker.update` re-initialises the apps pool and restarts the Docker daemon —
   against a store measured at **998.1 GB with 122 containers and 48,544
@@ -1282,7 +1283,7 @@ dropped without a word. Worth knowing beyond this action.
   completes. Returning a handle for a long job is never wrong; awaiting one is
   wrong exactly when it matters most.
 
-  ⚠ **Ambiguous cases default to `describeAsyncJob`, because the failure modes
+  **Ambiguous cases default to `describeAsyncJob`, because the failure modes
   are asymmetric.** `awaitJobResult` uses `waitForJob`'s 300 s default, which
   does not merely block — it then **throws a false failure for a job that is
   still running and will very likely succeed**. On a `pool_update` topology
@@ -1325,7 +1326,7 @@ Recorded rather than quietly attempted.
 
 ## [1.3.1] — 2026-09-25 — *never released; its content shipped in [1.4.0]*
 
-⚠ **There is no `v1.3.1` tag and no `v1.3.1` release.** Tags go
+**There is no `v1.3.1` tag and no `v1.3.1` release.** Tags go
 `v1.3.0` → `v1.4.0`, so this section describes work that reached users
 under the **v1.4.0** release of 2026-09-26, one day later. The heading is
 kept rather than folded into 1.4.0 because the dates, the issue numbers
@@ -1351,7 +1352,7 @@ TrueNAS call.
   private preset for a public consumer, so it halted "as a precaution" on
   2026-08-21 and stayed silent (issue #14).
 
-  ⚠ It fails toward the reassuring answer: **no PRs looks exactly like nothing
+  It fails toward the reassuring answer: **no PRs looks exactly like nothing
   to update.** Five weeks later the tree carried 16 advisories.
 
   The decisive control: the *identical* preset string resolves fine in the
@@ -1391,7 +1392,7 @@ TrueNAS call.
   fails the build for a test-runner CVE that cannot reach production, and a
   gate that cries wolf is one somebody adds `continue-on-error` to.
 
-  ⚠ If a genuinely unreachable advisory ever blocks a release, **do not relax
+  If a genuinely unreachable advisory ever blocks a release, **do not relax
   the level to `critical`** — that silently drops the whole `high` class,
   including the `ws` advisory this job exists for. Add a dated `overrides`
   entry so the exception stays visible. There is a test asserting this.
@@ -1435,10 +1436,10 @@ never imports — `mcp-adapter.ts` takes only `StdioServerTransport`, verified b
 grep. But two are worth naming because they change the **shipped artifact**:
 **`@yao-pkg/pkg` 6.15.0 → 6.22.0** and **`@yao-pkg/pkg-fetch` 3.5.33 → 3.6.5**,
 and pkg-fetch supplies the **Node runtime embedded in the released standalone
-binary**. ⚠ `npm run build:binary` was not exercised in review; the effect on
+binary**. `npm run build:binary` was not exercised in review; the effect on
 that artifact is inferred from the lockfile, not built.
 
-⚠ Note the blocking audit is `--omit=dev`, which deliberately excludes the
+Note the blocking audit is `--omit=dev`, which deliberately excludes the
 toolchain that *builds* what ships — `esbuild` produces the Docker entrypoint
 bundle and pkg-fetch the embedded runtime. That is not an argument for gating
 on devDependencies; it is a limitation worth stating rather than discovering.

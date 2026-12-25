@@ -168,8 +168,8 @@ call), every MCP call opens a new WebSocket and authenticates;
 cold-start overhead is typically 100–300ms. That's the expected
 trade-off of a stateless backend.
 
-If the backend is **persistent / supervised** (e.g. `sr-mcp-gateway`),
-the WebSocket lives across calls — set `TRUENAS_KEEPALIVE_INTERVAL_MS=30000`
+If the backend is **persistent / supervised** — kept running between
+calls rather than spawned per request — the WebSocket lives across calls — set `TRUENAS_KEEPALIVE_INTERVAL_MS=30000`
 to keep it warm. Note this only helps when the connection actually
 persists; with a per-request spawn it has no effect.
 
@@ -271,19 +271,19 @@ is how you prove the plumbing works without waiting for an event.
 
 Three properties worth knowing before you run it:
 
-- ⚠ **It is read-only by construction, not by intention.** Every
+- **It is read-only by construction, not by intention.** Every
   middleware call goes through one wrapper that refuses any method
   outside a five-entry allowlist (`system.info`,
   `reporting.netdata_graphs`, `reporting.get_data`, `core.get_jobs`,
   `audit.query`). Adding a sixth has to be deliberate.
-- ⚠ **The audit read is field-selected, and that is a control.** An
+- **The audit read is field-selected, and that is a control.** An
   unrestricted `audit.query` returns `AUTHENTICATION` rows carrying
   **API keys in plaintext**, so a bundle built from unselected rows
   would be a credential file. A `READONLY_ADMIN` key is refused this
   read entirely; the bundle records the refusal rather than dropping
   the section, because "unreadable" and "empty" are different findings.
   Neither the key nor `TRUENAS_URL` is ever written to a bundle.
-- ⚠ **Run it by hand.** It runs in the foreground and stops on Ctrl-C
+- **Run it by hand.** It runs in the foreground and stops on Ctrl-C
   or after `--max-captures`. Making it a timer, a service or a cron job
   is an operator's decision; the script does not install anything and
   must not be changed to.

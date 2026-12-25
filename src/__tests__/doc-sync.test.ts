@@ -428,7 +428,9 @@ describe("Previously ungated doc claims", () => {
       // A stale supported-versions table tells a reader on an old release
       // that they are covered. Derive the line from package.json.
       const minor = pkg.version.split(".").slice(0, 2).join(".");
-      const m = security.match(/\| \*\*(\d+\.\d+)\.x\*\* \| ✅ Active \|/);
+      // Matches the row's SHAPE, not a particular word for "supported": the
+      // invariant is that the bolded line names the current minor.
+      const m = security.match(/\| \*\*(\d+\.\d+)\.x\*\* \| Yes[^|]*\|/);
       expect(m, "SECURITY.md has no bolded active line in the expected shape").not.toBeNull();
       expect(m![1]).toBe(minor);
     });

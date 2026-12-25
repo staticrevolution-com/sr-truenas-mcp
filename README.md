@@ -234,7 +234,7 @@ as *withheld*, never as *unknown*, so a caller cannot conclude the server
 lacks the capability. The flag is a property of the process, not of the
 caller, and it cannot be turned off from the other side.
 
-⚠ It constrains this server, not the API key the server holds. For a
+It constrains this server, not the API key the server holds. For a
 deployment that genuinely cannot write, pair it with a TrueNAS API key owned
 by a `READONLY_ADMIN` account — details in
 [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md#truenas_read_only----read-only).
@@ -267,8 +267,9 @@ What it does, in prefix mode:
   refusal this server raised deliberately.
 - **A clone's destination must be exactly `<prefix>/<app>`**; its source must
   **equal** that app's paired dataset. That is the one place a fenced call may
-  read from outside the fence: a rehearsal necessarily clones from the data it
-  is rehearsing against. Every other action must target something strictly
+  read from outside the fence, since a clone has to come from somewhere, and
+  the pairing is what stops the source being chosen freely. Every other action
+  must target something strictly
   under the prefix.
 - **Lists return nothing from outside**, enforced on the result rather than on
   the query, because both list filters are optional and absent means
@@ -290,7 +291,7 @@ What it does, in prefix mode:
   malformed list, a duplicate app or source, a pool-root prefix, or fence data
   present with the mode *unset*, all refuse to start rather than run unfenced.
 
-⚠ As with read-only mode, it constrains this server and not the API key it
+As with read-only mode, it constrains this server and not the API key it
 holds.
 
 ### Tested versions
@@ -385,7 +386,7 @@ Detail mode covers every registered action — it is not a curated set
 of actions deemed worth describing, because such a list would decay
 precisely where it mattered.
 
-⚠ **Asking for detail and execution in the same call is refused, not
+**Asking for detail and execution in the same call is refused, not
 reinterpreted.** `detail: true` alongside `params`, `confirm` or
 `reason` returns an error naming both ways forward; nothing is
 dispatched. Returning the description instead would be safe in that

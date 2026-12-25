@@ -231,7 +231,7 @@ non-empty — a count stated here would be a recorded fact with nothing
 re-deriving it.)
 
 So the budget stays and `detail: true` sits beside it as the uncapped
-channel, priced only when a caller asks. ⚠ Detail mode is **not** a
+channel, priced only when a caller asks. Detail mode is **not** a
 curated list of "actions worth describing": it covers every registered
 action, with no per-action opt-in, because a hand-maintained list would
 decay exactly where it mattered and nothing would say so.
@@ -239,7 +239,7 @@ decay exactly where it mattered and nothing would say so.
 `detail: true` is checked **before** the execute path — and before the
 tier gates — so a request carrying it can never dispatch a handler.
 
-⚠ A call that asks for detail **and** carries execution intent
+A call that asks for detail **and** carries execution intent
 (`params`, `confirm` or `reason`) is **refused**, not reinterpreted.
 An earlier revision returned the description, which is fail-safe in
 that nothing runs; but it presents a description as the outcome of the
@@ -364,7 +364,7 @@ An unconfirmed tier 1/2 call now takes one of three exits:
 3. no person is reachable → the warning text, and the existing two-call
    handshake, byte for byte as before.
 
-🔑 **Exit 3 is the pre-existing behaviour, and it is the one that makes this
+**Exit 3 is the pre-existing behaviour, and it is the one that makes this
 safe to add at all.** A client that cannot elicit, one that claims it can and
 errors, and one that never answers all arrive there — so adding a human
 approval path cannot take away the one that works without a human. The
@@ -405,7 +405,7 @@ A warning for one of the four fingerprinted actions now prints **the live state
 it was issued against** and a `confirm_token` that commits to those facts. When
 the confirming call presents the token, the state is read again and compared.
 
-⚠ **Warn-only, deliberately.** On a mismatch the action still runs, and the
+**Warn-only, deliberately.** On a mismatch the action still runs, and the
 result is annotated with the facts that moved — `created: approved against
 "1780675968", now "1780999999"`. Starting fail-closed on a signal nobody has
 measured is how a gate gets a flag passed past it in its first week.
@@ -447,7 +447,7 @@ Four smaller decisions, each of which could have gone the other way:
   an action that *has* a hook, where a token was offered and declined.
   Everything else behaves exactly as before.
 
-⚠ **This is not a security boundary and must not be described as one.** A
+**This is not a security boundary and must not be described as one.** A
 caller that does not want its approval bound to state simply omits the token,
 which is indistinguishable from the unhooked path. Signing exists so a tampered
 or foreign token is *reported* rather than believed; the signing key is random
@@ -586,7 +586,7 @@ every string leaf regardless of field name, and — this is the part that was
 missing entirely — on **non-JSON text**, which is the branch that previously
 returned its input unchanged.
 
-⚠ **There is no entropy or bare-length heuristic, and that is a measurement
+**There is no entropy or bare-length heuristic, and that is a measurement
 rather than a preference.** Against 6.2 MB of real responses from 83 tier-3
 read actions on a live system, these patterns match **nothing**, while the
 generic candidates tried alongside them matched:
@@ -609,7 +609,7 @@ concatenated into a longer word is not matched; and the deal this makes is
 "secrets that look like credentials from a service that publishes a format",
 never "any high-entropy string".
 
-⚠ **A redactor can be a denial of service, and this one was.** The first
+**A redactor can be a denial of service, and this one was.** The first
 version of the URL-credential pattern was `[a-z][a-z0-9+.-]*:\/\/…`, which
 backtracks catastrophically: a long run of letters matches the star, fails to
 find `://`, and the engine retries from the next offset — quadratic in the
@@ -638,13 +638,13 @@ intercepted three routine, correct reads, and `dataset_list` is about as
 routine as this server gets. 256 KiB sits above the long tail and still refuses
 the three that would otherwise put megabytes into a context window.
 
-🔑 **Scrub first, cap second.** Cutting first and scrubbing the remainder would
+**Scrub first, cap second.** Cutting first and scrubbing the remainder would
 let a credential that straddles the cut survive as an unmatched fragment: the
 pattern no longer matches because half of it is gone, so the scrubber reports
 clean on text that still carries most of a key. A test asserts both orders and
 shows the hazard the wrong one creates.
 
-⚠ **An over-cap response is refused, not truncated.** Truncated JSON either
+**An over-cap response is refused, not truncated.** Truncated JSON either
 fails to parse or — the dangerous case — parses as something smaller that looks
 complete. The refusal names the size, names the cap, points at the action's own
 `limit`/`offset`/filter parameters, and includes a 1.5 KiB fragment labelled as
