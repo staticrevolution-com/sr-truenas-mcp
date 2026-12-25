@@ -5,42 +5,43 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.9.0] — 2026-12-24
 
-### Added
+**Read this before upgrading: some refusals that used to look like successes
+now come back as errors.** When this server declines to do something — an
+answer too large to return, a person saying no to a destructive action, an
+unknown action or category, a parameter that failed validation, or an action
+withheld because the server is read-only — the reply now carries `isError: true`
+and a short machine-readable `code`, where before it carried explanatory text
+in an ordinary successful reply.
 
-- **An optional dataset fence (`TRUENAS_DATASET_FENCE`) that limits a process
-  to a set of datasets**, so a narrowly scoped instance can be handed to an
-  automated caller without granting it the pool. **Off unless set; with it
-  unset nothing about this server changes.** Two modes: `prefix`
-  (`TRUENAS_DATASET_PREFIX` plus `TRUENAS_DATASET_APPS`, each app paired with
-  the one dataset it may be cloned from) and `exact`
-  (`TRUENAS_DATASET_ALLOWLIST`, permitting `snapshot_rollback` alone).
-  Default-deny in three independent dimensions — allowed actions, allowed
-  parameters per action, and five flags (`recursive`, `recursive_clones`,
-  `force`, `acknowledge_consumers`, `acknowledge_snapshot_destruction`)
-  refused on every action whatever their value — so an action or parameter
-  added to this server later is refused without an edit to the fence.
-  Matching is by path component after normalising, so a sibling whose name
-  extends the prefix is outside it and the prefix is not inside itself. The
-  gate is the first statement of `execute()`, ahead of the state probes,
-  because those read live state using the caller's own dataset. It fails
-  closed at boot, including the case that matters most: fence data set with
-  the mode *unset* refuses to start rather than running unfenced.
-  ⚠ A fenced process registers **no MCP resources** — they hold their own
-  middleware calls, so the gate in `execute()` never sees them, and one of
-  them returns every dataset on the box. ⚠ Lists are bounded on the *result*
-  rather than the query, because both list filters are optional and an absent
-  one means everything; a payload whose rows cannot be attributed to a dataset
-  is withheld rather than returned. ⚠ A snapshot id must name exactly one
-  snapshot — one `@` and a strict character set on both halves — because ZFS
-  accepts ranges (`a%b`) and comma lists, either of which lets one id name
-  several; `@`, `#` and `%` are refused inside a dataset path too, so a
-  snapshot id cannot reach an action expecting a dataset. ⚠ `snapshot_list`
-  requires a dataset on a fenced backend although the action itself does not:
-  `limit`/`offset` are applied by the server while the fence filters the page
-  returned, so an unscoped query yields a page of the whole pool narrowed to
-  nothing, and an empty list reads as "there is nothing here".
+Nothing about *which* calls are refused has changed, and no successful call is
+affected. What changes is how a refusal looks:
+
+- **In a client**, these now render as failed tool calls rather than successful
+  ones. That is the point — a refusal rendered as a success invites a reader to
+  believe the work was done.
+- **In code that calls this server**, anything branching on "the call
+  succeeded" will now see an error where it previously saw none. Check for
+  `isError` and read `structuredContent.code`; the codes are
+  `response_withheld`, `approval_declined`, `approval_declined_remembered`,
+  `detail_with_execution_intent`, `read_only_withheld`, `unknown_category`,
+  `unknown_action`, `wrong_category` and `validation_failed`.
+- **Do not match on the refusal text.** The prose is for a person to read and
+  may be reworded; the code is the contract. One check in this repository was
+  keyed on prose and has been moved onto a code for exactly this reason.
+
+Two refusals are deliberately **not** errors, because re-calling as instructed
+is how a caller gets its answer: the confirm-gate warning on a destructive
+action, and `REASON REQUIRED`. A destructive-action handshake would otherwise
+render every time as a failure.
+
+The reason this mattered enough to change: a caller that treats a refusal as a
+success reports that it checked something it did not check. One such case was
+found in the field — a retention sweep read a withheld response, could not
+decode it, and reported its check "not assessed"; a caller testing for an empty
+array instead would have read "no data" as "nothing to retain", which is the
+answer that licenses doing nothing.
 
 ### Fixed
 
@@ -114,6 +115,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   confirm-gate warning is still **not** an error — it is a protocol step the
   caller is expected to answer, and flagging it would make every
   destructive-action handshake render as a failure.
+
+### Added
+
+- **An optional dataset fence (`TRUENAS_DATASET_FENCE`) that limits a process
+  to a set of datasets**, so a narrowly scoped instance can be handed to an
+  automated caller without granting it the pool. **Off unless set; with it
+  unset nothing about this server changes.** Two modes: `prefix`
+  (`TRUENAS_DATASET_PREFIX` plus `TRUENAS_DATASET_APPS`, each app paired with
+  the one dataset it may be cloned from) and `exact`
+  (`TRUENAS_DATASET_ALLOWLIST`, permitting `snapshot_rollback` alone).
+  Default-deny in three independent dimensions — allowed actions, allowed
+  parameters per action, and five flags (`recursive`, `recursive_clones`,
+  `force`, `acknowledge_consumers`, `acknowledge_snapshot_destruction`)
+  refused on every action whatever their value — so an action or parameter
+  added to this server later is refused without an edit to the fence.
+  Matching is by path component after normalising, so a sibling whose name
+  extends the prefix is outside it and the prefix is not inside itself. The
+  gate is the first statement of `execute()`, ahead of the state probes,
+  because those read live state using the caller's own dataset. It fails
+  closed at boot, including the case that matters most: fence data set with
+  the mode *unset* refuses to start rather than running unfenced.
+  ⚠ A fenced process registers **no MCP resources** — they hold their own
+  middleware calls, so the gate in `execute()` never sees them, and one of
+  them returns every dataset on the box. ⚠ Lists are bounded on the *result*
+  rather than the query, because both list filters are optional and an absent
+  one means everything; a payload whose rows cannot be attributed to a dataset
+  is withheld rather than returned. ⚠ A snapshot id must name exactly one
+  snapshot — one `@` and a strict character set on both halves — because ZFS
+  accepts ranges (`a%b`) and comma lists, either of which lets one id name
+  several; `@`, `#` and `%` are refused inside a dataset path too, so a
+  snapshot id cannot reach an action expecting a dataset. ⚠ `snapshot_list`
+  requires a dataset on a fenced backend although the action itself does not:
+  `limit`/`offset` are applied by the server while the fence filters the page
+  returned, so an unscoped query yields a page of the whole pool narrowed to
+  nothing, and an empty list reads as "there is nothing here".
 
 ## [1.8.0] — 2026-12-12
 
