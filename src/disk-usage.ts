@@ -20,7 +20,7 @@
  * total, ask ZFS (`dataset_zfs_query` → `used` / `usedbydataset`) rather than
  * summing a walk — one source of truth beats two that can disagree.
  *
- * ⚠ Sizes here are `allocation_size` (bytes actually on disk), never `size`
+ * Sizes here are `allocation_size` (bytes actually on disk), never `size`
  * (apparent length). Under a Docker root the two differ by up to 23x because
  * buildkit's databases are sparse. See `SPARSE_FILE_NOTE`.
  */
@@ -106,7 +106,7 @@ async function listAll(
   for (;;) {
     if (exhausted(budget)) return { entries, truncated: true };
 
-    // ⚠ Clamp the page to what the budget can still afford. Checking
+    // Clamp the page to what the budget can still afford. Checking
     // `exhausted` before the call is not enough on its own: a budget of 19
     // still pulled a full page, so 50 children with a 1-entry floor each
     // fetched 900 rows and the "cap" of 1,000 admitted 45,050. The budget has
@@ -236,14 +236,14 @@ export async function measureDiskUsage(
       continue;
     }
 
-    // ⚠ Per-child budget, not a shared one. Measured 2026-09-24: with a single
+    // Per-child budget, not a shared one. Measured 2026-09-24: with a single
     // global budget, `overlay2` (48k+ entries) consumed all 60,000 as the
     // SECOND child processed, and every sibling afterwards came back
     // `entries: 0, truncated: true` — including `volumes`, which actually holds
     // 231 entries. A reader would see zeroes and conclude those trees were
     // small. One oversized subtree must not starve the others, because the
     // whole purpose here is comparing siblings.
-    // ⚠ NO FLOOR. An earlier revision used `Math.max(1_000, …)` so that a
+    // NO FLOOR. An earlier revision used `Math.max(1_000, …)` so that a
     // directory with many children still gave each a workable share — but that
     // floor defeats the global cap entirely: 50 children x a 1,000 floor
     // licenses 50,000 entries against a requested `max_entries` of 1,000.

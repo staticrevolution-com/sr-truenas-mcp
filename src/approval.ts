@@ -9,7 +9,7 @@
  * front of it, MCP has a channel built for exactly this — `elicitation/create`,
  * a server→client request that puts a form in front of the person.
  *
- * 🔑 **The rule this module exists to keep: elicitation is an ADDITION, never a
+ * **The rule this module exists to keep: elicitation is an ADDITION, never a
  * precondition.** A client that cannot elicit, a client that says it can and
  * then errors, and a client that never answers all end up on the existing
  * handshake with the same warning text they would have received before. That is
@@ -23,7 +23,7 @@
 /**
  * How long to wait for a person.
  *
- * ⚠ The timeout is the whole safety argument for an unattended deployment. A
+ * The timeout is the whole safety argument for an unattended deployment. A
  * gateway can advertise elicitation on behalf of a session that no human is
  * watching — `MCP_INTERACTIVE_SESSIONS` is a per-deployment switch, not a
  * promise that somebody is at the keyboard — so an unbounded wait would turn a

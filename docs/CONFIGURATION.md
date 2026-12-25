@@ -119,8 +119,8 @@ Whether it helps depends on how your gateway runs the backend. A
 **stateless, per-request** gateway spawns a fresh backend (and a fresh
 WebSocket) for each call and tears it down after, so keepalive is
 pointless — hence the `0` default. A **persistent / supervised**
-backend (e.g. an `sr-mcp-gateway` process- or container-strategy
-backend) holds the WebSocket open across calls, so a positive value
+backend — one the gateway keeps running as a long-lived process or
+container — holds the WebSocket open across calls, so a positive value
 (typically 30000–60000) can prevent idle disconnects. Set it only with
 evidence of idle-disconnect issues in your topology.
 
@@ -177,7 +177,7 @@ switch with an off switch beside it is one that an argument-order mistake
 can disable, and the recovery from "I meant to start read-only" should be
 a restart rather than a surprise write.
 
-#### ⚠ Pair it with a READONLY_ADMIN API key
+#### Pair it with a READONLY_ADMIN API key
 
 **Read-only mode constrains this server. It does not constrain the
 credential the server holds.** A read-only process still carries an API
@@ -199,7 +199,7 @@ flag removes the actions, so nothing is offered that cannot be done; the
 key removes the authority, so a mistake in the flag's wiring still cannot
 change anything. Either alone leaves one half of the hole open.
 
-⚠ A `READONLY_ADMIN` key will make some **tier 3** actions fail too, with
+A `READONLY_ADMIN` key will make some **tier 3** actions fail too, with
 a middleware permission error rather than a gate message — reads that
 TrueNAS itself treats as privileged, the audit log among them. That is
 the key's doing, not this server's, and the error text comes from
@@ -242,7 +242,7 @@ have intercepted three routine reads.
 `filesystem_get` is exempt: it exists to return bytes and its caller already
 sets a budget with `max_bytes` (1 MiB default, 16 MiB ceiling).
 
-⚠ A value that is not a non-negative number is **ignored with a warning on
+A value that is not a non-negative number is **ignored with a warning on
 stderr**, rather than treated as `0` — because `0` disables the cap, and a typo
 must not silently remove a limit the operator was trying to set.
 
@@ -264,7 +264,7 @@ tier 1 action a reason. Three outcomes:
 | A person declines, or dismisses the prompt | **DECLINED.** The action does not run, and the message says explicitly not to retry it with `confirm: true` |
 | No person reachable — not advertised, client errors, or no answer within two minutes | The warning text comes back and the existing two-call handshake applies, unchanged |
 
-🔑 **Elicitation is an addition, never a precondition.** The third row is the
+**Elicitation is an addition, never a precondition.** The third row is the
 pre-existing behaviour, and it is what a client with nobody reading gets —
 scripted, scheduled, or relaying through a gateway. Nothing in this path can
 block on a human who is not there: the request carries a
@@ -287,10 +287,9 @@ refused one — the caller cannot tell it apart from a slow one.
 - **Through a federating gateway, the gateway has to relay it.** A gateway that
   does not forward server→client requests cannot carry an elicitation, and this
   server will see no capability and use the handshake. A gateway that does
-  relay them usually has a switch for it — in `sr-mcp-gateway` that is
-  `MCP_INTERACTIVE_SESSIONS`, off by default — and the switch being on means
-  the channel exists, not that a human is at the other end of it. That is why
-  the timeout above is not optional.
+  relay them usually has a switch for it, and it is commonly off by default.
+  The switch being on means the channel exists, not that a person is at the
+  other end of it, which is why the timeout above is not optional.
 
 #### Why a declined prompt is phrased so firmly
 

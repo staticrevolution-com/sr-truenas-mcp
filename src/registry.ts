@@ -85,14 +85,14 @@ function filterToolResult(result: unknown, action: string, maxBytes: number): un
       return item;
     });
     if (withheld) {
-      // ⚠ `isError: true` because THE CALLER GOT NO DATA. The refusal is
+      // `isError: true` because THE CALLER GOT NO DATA. The refusal is
       // deliberate and the server is healthy, which is why this read as a
       // success for six days — but "the server is fine" and "your call
       // returned what you asked for" are different claims, and only the
       // second one is what an absent `isError` asserts. A non-interactive
-      // caller has no other way to tell refusal text from data: charm's
-      // retention sweep JSON-decoded this response, failed on the `R` of
-      // `RESPONSE WITHHELD`, and could only report NOT ASSESSED.
+      // caller has no other way to tell refusal text from data: one such
+      // caller JSON-decoded this response, failed on the `R` of
+      // `RESPONSE WITHHELD`, and could only report its check NOT ASSESSED.
       //
       // `structuredContent` mirrors the gateway's own shape for exactly this
       // problem (`backend_unavailable`), so a client that already branches on
@@ -126,7 +126,7 @@ function filterJsonText(text: string): string {
   try {
     parsed = JSON.parse(text);
   } catch {
-    // ⚠ NOT a pass-through any more. Plain text is where a middleware error
+    // NOT a pass-through any more. Plain text is where a middleware error
     // message lands — including one quoting the arguments that caused it — and
     // the field-name filter can never reach inside a string. This is the one
     // place that text can be scrubbed at all.
@@ -240,7 +240,7 @@ export interface ToolRegistryOptions {
 /**
  * A refusal from `execute` that never reached a handler.
  *
- * 🔑 **`code` exists so a caller can tell the five apart without reading the
+ * **`code` exists so a caller can tell the five apart without reading the
  * sentence**, because the fix differs per case: a wrong action name is fixed by
  * discovery, bad parameters by re-reading the schema, and a read-only refusal
  * is not fixable by the caller at all — only by the operator restarting the
@@ -248,7 +248,7 @@ export interface ToolRegistryOptions {
  * `structuredContent`, and the code is carried in BOTH the text payload and
  * the marker, from this one object, so the two cannot disagree.
  *
- * ⚠ The adapter keys on the CODE, not on the presence of `error`. `job_list`
+ * The adapter keys on the CODE, not on the presence of `error`. `job_list`
  * legitimately returns an `error` field per job, and this repo has already
  * shipped one bug from treating `error`-anywhere as a failure.
  */
@@ -270,7 +270,7 @@ export interface ActionRefusal {
  * built as error results HERE instead — one helper rather than three literals,
  * so the flag, the code and the text are set together or not at all.
  *
- * 🔑 Same discriminator as the rest: *does re-calling as instructed yield the
+ * Same discriminator as the rest: *does re-calling as instructed yield the
  * data?* A decline says explicitly not to re-send with `confirm: true`, so it
  * does not. The confirm-gate warning and REASON REQUIRED say exactly the
  * opposite — re-call as told and you get your answer — and that is why they
@@ -296,7 +296,7 @@ export class ToolRegistry {
    * Read-only mode: the whole write surface is removed at registration rather
    * than refused at dispatch.
    *
-   * 🔑 **Why registration and not a dispatch check.** A gate that refuses at
+   * **Why registration and not a dispatch check.** A gate that refuses at
    * call time still advertises the action, so a model discovers
    * `dataset_delete`, plans around it, and learns only on the attempt that it
    * was never available — and a dispatch check is one `if` away from being
@@ -304,7 +304,7 @@ export class ToolRegistry {
    * the same mechanism tier 0 already uses, for the same reason: the strongest
    * statement about an action is that it does not exist in this process.
    *
-   * ⚠ This is NOT the per-caller policy engine the architecture deliberately
+   * This is NOT the per-caller policy engine the architecture deliberately
    * refuses to be. It varies nothing per caller: the flag is a property of the
    * whole process, chosen by whoever started it, and every client of that
    * process sees the identical surface. Narrowing what one agent may do
@@ -321,7 +321,7 @@ export class ToolRegistry {
    * asking, which is a false conclusion about the server and a confusing one
    * for the operator who turned the flag on.
    *
-   * ⚠ Tier 0 actions are deliberately NOT recorded here. They are not
+   * Tier 0 actions are deliberately NOT recorded here. They are not
    * discoverable in any mode and never have been; naming them in a refusal
    * would make them discoverable through the refusal.
    */
@@ -370,7 +370,7 @@ export class ToolRegistry {
    * Read the live state for an action, or undefined when it has no hook or the
    * read failed.
    *
-   * ⚠ A failure here must NOT stop the action. The warning is the primary
+   * A failure here must NOT stop the action. The warning is the primary
    * product of this path, and a dependency probe that errors is not a reason
    * to withhold the warning text an approver needs — the in-use refusals in
    * the handlers are what fail closed on unreadable state, and they do it
@@ -385,7 +385,7 @@ export class ToolRegistry {
     try {
       return await this.stateBinder.read(action, params);
     } catch (err) {
-      // ⚠ Reported as `unreadable`, NOT as `no-hook`. Mapping a hook's own
+      // Reported as `unreadable`, NOT as `no-hook`. Mapping a hook's own
       // failure onto "this action has no hook" is how the #86 ambiguity would
       // come straight back one layer up: the caller would again be unable to
       // tell a fault from the normal path.
@@ -598,7 +598,7 @@ export class ToolRegistry {
   /**
    * The warning text for an unconfirmed destructive action.
    *
-   * 🔑 Extracted so that the text put in front of a person and the text
+   * Extracted so that the text put in front of a person and the text
    * returned to a caller are **the same string**, not two renderings that can
    * drift. The thing a human approves must be the thing the handshake would
    * have described.
@@ -649,14 +649,14 @@ export class ToolRegistry {
   /**
    * Narrow a list action's rows to the fence, if there is one.
    *
-   * 🔑 Separate from `checkCall` because the params check CANNOT bound a list:
+   * Separate from `checkCall` because the params check CANNOT bound a list:
    * `dataset_list`'s filter is a pool name applied client-side over an
    * unfiltered `pool.dataset.query`, and `snapshot_list`'s server filter is an
    * equality that cannot express "under the prefix". Both are optional, and
    * absent means everything. This is the half that makes "lists return nothing
    * from outside" true.
    *
-   * ⚠ Runs BEFORE `filterToolResult`, so the rows dropped here are never
+   * Runs BEFORE `filterToolResult`, so the rows dropped here are never
    * measured against the response cap and never scrubbed — there is no point
    * spending either on rows that are not going to be returned, and a fenced
    * list that over-ran the cap because of rows it was about to discard would
@@ -675,14 +675,14 @@ export class ToolRegistry {
   ): Promise<unknown> {
     // ── THE DATASET FENCE ──────────────────────────────────────────────────
     //
-    // ⚠ FIRST, before everything: before the read-only check, before the
+    // FIRST, before everything: before the read-only check, before the
     // decline lookup, before the tier gates, and — the load-bearing one —
     // before `readState()`. The fingerprint probes read LIVE STATE USING THE
     // CALLER'S DATASET, so a dataset outside the fence must not even be
     // probed, never mind acted on. A gate placed after any of those would
     // leak the existence and shape of production datasets through a refusal.
     //
-    // ⚠ It is also placed above the unknown-action and wrong-category paths
+    // It is also placed above the unknown-action and wrong-category paths
     // on purpose. Those replies ENUMERATE the registered actions of a
     // category, which on a fenced backend would describe a surface the caller
     // cannot reach; the fence refuses first and names only what it permits.
@@ -759,14 +759,14 @@ export class ToolRegistry {
 
     // ── Has a person already said no to exactly this? (#87) ────────────────
     //
-    // ⚠ CHECKED BEFORE THE `confirm !== true` GATE, because `confirm: true` IS
+    // CHECKED BEFORE THE `confirm !== true` GATE, because `confirm: true` IS
     // the bypass. The elicitation block below is reached only when confirm is
     // absent, so a re-send carrying it skipped the approver entirely and
     // executed — a plain success, indistinguishable from a real approval. A
     // check that lived inside that block would be a check on the one path the
     // problem does not take.
     //
-    // ⚠ Tier 3 never reaches here: `needsConfirm` gates it, so a read cannot
+    // Tier 3 never reaches here: `needsConfirm` gates it, so a read cannot
     // be refused by a decline recorded against something else.
     if (needsConfirm && hasDeclineFor(action, params)) {
       // The cheap pre-check said a decline exists for this exact call, so now
@@ -777,7 +777,7 @@ export class ToolRegistry {
       const facts = read.kind === "state" ? read.state.facts : undefined;
       const prior = lookupDecline(action, params, facts);
       if (prior.kind === "declined") {
-        // ⚠ `age_ms` is carried because it is the one fact the caller cannot
+        // `age_ms` is carried because it is the one fact the caller cannot
         // work out: the decline is replayed from memory, so without it a
         // caller cannot tell a refusal it just earned from one it inherited
         // from a previous call minutes ago.
@@ -789,7 +789,7 @@ export class ToolRegistry {
         );
       }
       if (prior.kind === "stale-state") {
-        // ⚠ A NEW QUESTION MUST BE ASKED, NOT ASSUMED ANSWERED.
+        // A NEW QUESTION MUST BE ASKED, NOT ASSUMED ANSWERED.
         //
         // Falling through here was a real hole in the first version of this
         // change: with `confirm: true` present, the elicitation block below is
@@ -910,9 +910,9 @@ export class ToolRegistry {
           const refusing = verdict.kind !== "match" && driftShouldRefuse();
           const lines = describeVerdict(action, verdict, refusing);
           if (refusing && lines.length > 0) {
-            // ⚠ THE FLIP (FAIL_CLOSED_ON_DRIFT) lands here and nowhere else.
+            // THE FLIP (FAIL_CLOSED_ON_DRIFT) lands here and nowhere else.
             //
-            // ⚠ DELIBERATELY NOT an error result, and only because this is
+            // DELIBERATELY NOT an error result, and only because this is
             // unreachable: the predicate on the line above reads
             // `FAIL_CLOSED_ON_DRIFT`, which is false, so no call has ever
             // taken this branch. (Naming that predicate here would break the
@@ -936,7 +936,7 @@ export class ToolRegistry {
         // not used. Stated rather than silent: an unbound approval and a bound
         // one must not look the same in a transcript.
         //
-        // ⚠ Not said for an interactively approved call. There the state was
+        // Not said for an interactively approved call. There the state was
         // read inside this same call and shown to the person who approved it,
         // so the approval IS bound — by construction rather than by token —
         // and calling it unbound would be false.
@@ -1023,7 +1023,7 @@ export class ToolRegistry {
  * the JSON or be mistaken for part of the response. A second block is also
  * what makes the annotation legible to a caller that parses the first one.
  *
- * ⚠ Applied AFTER filtering, deliberately. The note is text this server wrote
+ * Applied AFTER filtering, deliberately. The note is text this server wrote
  * about its own gate: it contains no middleware payload, and running it
  * through the field-name filter could only mangle a fact name that happened to
  * look sensitive.

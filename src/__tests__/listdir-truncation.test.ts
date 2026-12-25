@@ -12,7 +12,7 @@ import { buildRegistry } from "../tools/index.js";
  * supplied were dropped by the registry's `.strip()` before reaching the
  * handler.
  *
- * 🔑 It is the `snapshot_list` defect in a different organ: **correct iff what
+ * It is the `snapshot_list` defect in a different organ: **correct iff what
  * you wanted happened to fall inside the first 100 entries.** It is worse here,
  * because the natural next step after listing a directory is to conclude
  * something is NOT THERE — and a short answer reads as an answer, with no error
@@ -29,7 +29,7 @@ const SERVER_MAX = 10_000;
 /**
  * A directory of `n` entries.
  *
- * ⚠ This mock ENFORCES middlewared's real `limit` bound of 1..10000, because a
+ * This mock ENFORCES middlewared's real `limit` bound of 1..10000, because a
  * mock that accepts anything cannot catch an over-fetch that exceeds it. The
  * first version of this suite did not, and consequently passed green against a
  * handler that asked for 10001 at `limit: 10000` — which the real server
@@ -176,7 +176,7 @@ describe("filesystem_listdir never hides that it truncated", () => {
     // truncation warning recommends. The mock now enforces the real bound, so
     // this fails loudly if the over-fetch is ever un-clamped again.
     const spy: { options?: Record<string, number> } = {};
-    // ⚠ Cap disabled for this test. A 10,000-entry listing is ~1 MiB, so the
+    // Cap disabled for this test. A 10,000-entry listing is ~1 MiB, so the
     // response cap withholds it — correctly, and that is gated separately
     // below. This test is about the per-action truncation semantics, and
     // leaving the cap on here would replace the thing under test with a

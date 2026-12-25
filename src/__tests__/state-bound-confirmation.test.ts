@@ -21,14 +21,14 @@ const read = (rel: string) => readFileSync(resolve(REPO, rel), "utf8");
 /**
  * State-bound confirmation, in its warn-only mode.
  *
- * 🔑 **The failure being gated.** `confirm: true` carries no information about
+ * **The failure being gated.** `confirm: true` carries no information about
  * WHICH state was approved. A warning describes a dataset with 3 snapshots and
  * one SMB share; the approval comes back as a boolean; and between the two
  * calls the dataset can be destroyed and recreated under the same name. The
  * approval is for a description and the execution is against whatever is there
  * now — time-of-check to time-of-use, with ZFS datasets behind it.
  *
- * ⚠ These tests assert WARN-ONLY behaviour: on drift the action still runs and
+ * These tests assert WARN-ONLY behaviour: on drift the action still runs and
  * the result is annotated. That is the decision, not an oversight, and
  * `FAIL_CLOSED_ON_DRIFT` is the single constant that changes it. The last
  * describe block pins both halves so a flip cannot happen silently.
@@ -39,14 +39,14 @@ const TIER1 = "dataset_delete";
 /**
  * Unwrap a successful read, asserting the kind on the way through.
  *
- * ⚠ Deliberately NOT a cast. Since #86 a read can come back `unbindable`,
+ * Deliberately NOT a cast. Since #86 a read can come back `unbindable`,
  * `unreadable` or `no-hook`, and a cast would let a test that means to
  * inspect live facts pass quietly against a result that carries none.
  */
 /**
  * Assert no token was MINTED.
  *
- * ⚠ Not `not.toContain("confirm_token")`. That was a proxy for "no token
+ * Not `not.toContain("confirm_token")`. That was a proxy for "no token
  * exists", and #86 broke the proxy: the new warning blocks explain that "no
  * confirm_token is offered", so the bare substring now appears precisely when
  * a token does NOT. `UNBOUND_APPROVAL_NOTE` has always named the parameter in
@@ -296,7 +296,7 @@ describe("every failure mode is distinguished, not collapsed into 'bad token'", 
       }),
     );
     expect(out).toContain("could not be checked");
-    // ⚠ Strengthened in #86 rather than relaxed. This used to assert the
+    // Strengthened in #86 rather than relaxed. This used to assert the
     // generic "not readable at execution time", which was returned for a
     // misnamed parameter AND for a failed probe — two situations calling for
     // opposite responses (fix your call vs. retry). The message now names
@@ -420,7 +420,7 @@ describe("the fingerprint facts are the ones that would mean 'a different thing'
     const binder = makeStateBinder(
       clientReturning({
         "pool.query": [
-          // ⚠ guid is synthetic: the real one identifies the operator's pool.
+          // guid is synthetic: the real one identifies the operator's pool.
           { id: 1, name: "tank", guid: "1111111111111111111", status: "ONLINE", healthy: true },
         ],
         "pool.attachments": [],
@@ -461,7 +461,7 @@ describe("the fingerprint facts are the ones that would mean 'a different thing'
     };
     for (const action of FINGERPRINTED_ACTIONS) {
       expect(binder.covers(action)).toBe(true);
-      // ⚠ `kind === "state"`, not merely "defined". Since #86 every read
+      // `kind === "state"`, not merely "defined". Since #86 every read
       // returns an object, so `toBeDefined()` would now pass for an action
       // the switch does not handle at all — the exact disagreement this test
       // exists to catch would stop being catchable.

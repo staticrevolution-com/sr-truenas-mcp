@@ -150,11 +150,10 @@ invalid character or pattern. Dataset names match
 
 ### Repeated `Streamable HTTP error: invalid session ID header`
 
-You're running behind an MCP gateway that tracks sessions in a
-**stateful mode** with no/buggy session garbage collection (the
-now-decommissioned AgentGateway v1.1 was a known case — it returned
-HTTP 400 instead of 404 on stale sessions, which the MCP client
-couldn't recover from gracefully).
+You are running behind an MCP gateway that tracks sessions in a
+**stateful mode** whose session garbage collection is missing or buggy.
+One gateway was observed returning HTTP 400 rather than 404 on a stale
+session, which the MCP client could not recover from gracefully.
 
 Fix: run the gateway's MCP backend in a per-call / stateless session
 mode if it offers one, so each call gets a fresh session and the
@@ -168,8 +167,8 @@ call), every MCP call opens a new WebSocket and authenticates;
 cold-start overhead is typically 100–300ms. That's the expected
 trade-off of a stateless backend.
 
-If the backend is **persistent / supervised** (e.g. `sr-mcp-gateway`),
-the WebSocket lives across calls — set `TRUENAS_KEEPALIVE_INTERVAL_MS=30000`
+If the backend is **persistent / supervised** — kept running between
+calls rather than spawned per request — the WebSocket lives across calls — set `TRUENAS_KEEPALIVE_INTERVAL_MS=30000`
 to keep it warm. Note this only helps when the connection actually
 persists; with a per-request spawn it has no effect.
 
@@ -271,19 +270,19 @@ is how you prove the plumbing works without waiting for an event.
 
 Three properties worth knowing before you run it:
 
-- ⚠ **It is read-only by construction, not by intention.** Every
+- **It is read-only by construction, not by intention.** Every
   middleware call goes through one wrapper that refuses any method
   outside a five-entry allowlist (`system.info`,
   `reporting.netdata_graphs`, `reporting.get_data`, `core.get_jobs`,
   `audit.query`). Adding a sixth has to be deliberate.
-- ⚠ **The audit read is field-selected, and that is a control.** An
+- **The audit read is field-selected, and that is a control.** An
   unrestricted `audit.query` returns `AUTHENTICATION` rows carrying
   **API keys in plaintext**, so a bundle built from unselected rows
   would be a credential file. A `READONLY_ADMIN` key is refused this
   read entirely; the bundle records the refusal rather than dropping
   the section, because "unreadable" and "empty" are different findings.
   Neither the key nor `TRUENAS_URL` is ever written to a bundle.
-- ⚠ **Run it by hand.** It runs in the foreground and stops on Ctrl-C
+- **Run it by hand.** It runs in the foreground and stops on Ctrl-C
   or after `--max-captures`. Making it a timer, a service or a cron job
   is an operator's decision; the script does not install anything and
   must not be changed to.

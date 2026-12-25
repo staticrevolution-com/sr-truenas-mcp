@@ -35,7 +35,7 @@ describe("VM device payload shaping", () => {
     await registry.execute("vm", "vm_device_create", {
       vm: 9,
       dtype: "DISK",
-      attributes: { path: "/dev/zvol/data-pool/charm-workspaces", type: "VIRTIO" },
+      attributes: { path: "/dev/zvol/data-pool/dev-workspaces", type: "VIRTIO" },
       order: 1001,
     });
 
@@ -47,7 +47,7 @@ describe("VM device payload shaping", () => {
     expect(body.order).toBe(1001);
     const attributes = body.attributes as Record<string, unknown>;
     expect(attributes.dtype).toBe("DISK");
-    expect(attributes.path).toBe("/dev/zvol/data-pool/charm-workspaces");
+    expect(attributes.path).toBe("/dev/zvol/data-pool/dev-workspaces");
     expect(attributes.type).toBe("VIRTIO");
   });
 
@@ -103,7 +103,7 @@ describe("VM create discovery / normalization", () => {
   it("normalizes an underscore cpu_mode to the hyphenated API form", async () => {
     const { registry, calls } = makeSpyRegistry();
     await registry.execute("vm", "vm_create", {
-      name: "charmworkspaces",
+      name: "devworkspaces",
       memory: 8192,
       cpu_mode: "HOST_PASSTHROUGH",
     });
@@ -125,7 +125,7 @@ describe("VM create discovery / normalization", () => {
   it("rejects a VM name with a hyphen before any upstream call", async () => {
     const { registry, calls } = makeSpyRegistry();
     const result = await registry.execute("vm", "vm_create", {
-      name: "charm-workspaces",
+      name: "dev-workspaces",
       memory: 4096,
     });
 
@@ -135,9 +135,9 @@ describe("VM create discovery / normalization", () => {
 
   it("accepts a VM name with underscores", async () => {
     const { registry, calls } = makeSpyRegistry();
-    await registry.execute("vm", "vm_create", { name: "charm_workspaces", memory: 4096 });
+    await registry.execute("vm", "vm_create", { name: "dev_workspaces", memory: 4096 });
 
     expect(calls).toHaveLength(1);
-    expect((calls[0].params[0] as Record<string, unknown>).name).toBe("charm_workspaces");
+    expect((calls[0].params[0] as Record<string, unknown>).name).toBe("dev_workspaces");
   });
 });

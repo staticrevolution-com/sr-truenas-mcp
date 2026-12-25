@@ -396,21 +396,21 @@ export function register(server: McpServer, client: TrueNASClient): void {
         ),
     },
     async ({ id, fields, include_children }) => {
-      // ⚠ Deliberately NO fallback to the ZFS namespace on ENOENT.
+      // Deliberately NO fallback to the ZFS namespace on ENOENT.
       //
       // Internal datasets (the apps/Docker root and its children) are omitted
       // from `pool.dataset.query` by TrueNAS itself, and they stay omitted
       // here: hidden by default is the operator's stated preference, and
       // `dataset_zfs_query` is the explicit way to ask for them by name.
       //
-      // ⚠ There is a second reason not to soften this, which is easy to lose:
-      // **ENOENT from this action is a cross-repo contract.** sr-charm's
-      // dataset-conversion plan uses `dataset_get` ENOENT as one of three
-      // independent absence proofs when verifying `pool.dataset.delete` —
-      // specifically below ~1 GB, where pool-space deltas are pure noise. If
-      // this ever returned a record for something the dataset namespace says
-      // is gone, charm would report a destroyed dataset as still present and
-      // the operator would conclude a destroy had failed.
+      // There is a second reason not to soften this, which is easy to lose:
+      // ENOENT from this action means ABSENT, and callers rely on it. One
+      // verifying that `pool.dataset.delete` actually destroyed something
+      // needs an absence proof that does not depend on pool-space deltas,
+      // which are pure noise below about 1 GB. If this ever returned a record
+      // for something the dataset namespace says is gone, such a caller would
+      // report a destroyed dataset as still present and the operator would
+      // conclude a destroy had failed.
       const result = (await client.call("pool.dataset.get_instance", [id])) as Record<string, unknown>;
       return {
         content: [{ type: "text", text: JSON.stringify(shapeDataset(result, fields, include_children), null, 2) }],
@@ -420,7 +420,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "dataset_zfs_query",
-    "Query ZFS resources directly, including datasets the pool.dataset API hides (e.g. the apps/Docker root). Returns authoritative on-disk space accounting. Prefer this for 'where did the space go' questions. ⚠ RESPONSE SHAPE — values are NOT top-level. Each node is {name, pool, properties:{<key>:{value, raw, source}}, children:[]}, so the figure you want is properties.used.value, NOT node.used (which is undefined — a parser reading it gets 0 for every row). And get_children:true returns a FLAT array of every matching resource with children:[] on each node, not a nested tree; iterate the array, do not recurse. ⚠ DATASETS AND ZVOLS ONLY — snapshot ('pool/ds@snap') and bookmark ('pool/ds#mark') paths are not addressable here and the middleware refuses them; use snapshot_list or snapshot_get for per-snapshot space accounting.",
+    "Query ZFS resources directly, including datasets the pool.dataset API hides (e.g. the apps/Docker root). Returns authoritative on-disk space accounting. Prefer this for 'where did the space go' questions. RESPONSE SHAPE — values are NOT top-level. Each node is {name, pool, properties:{<key>:{value, raw, source}}, children:[]}, so the figure you want is properties.used.value, NOT node.used (which is undefined — a parser reading it gets 0 for every row). And get_children:true returns a FLAT array of every matching resource with children:[] on each node, not a nested tree; iterate the array, do not recurse. DATASETS AND ZVOLS ONLY — snapshot ('pool/ds@snap') and bookmark ('pool/ds#mark') paths are not addressable here and the middleware refuses them; use snapshot_list or snapshot_get for per-snapshot space accounting.",
     {
       paths: z
         .array(z.string())
@@ -448,7 +448,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
         // reachable through this action; it would only move the refusal
         // downstream and lose the one thing a caller can act on — the name of
         // the action that does answer the question. Say that here instead.
-        // ⚠ `validateDatasetName` is deliberately left exactly as it is: its
+        // `validateDatasetName` is deliberately left exactly as it is: its
         // charset matches what this middleware method accepts, and it is the
         // shared control for 8 ZFS-side call sites.
         if (path.includes("@")) {
@@ -492,7 +492,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
       atime: z.enum(["ON", "OFF"]).optional().describe("Access time tracking"),
       dedup: z.enum(["ON", "OFF", "VERIFY"]).optional().describe("Deduplication"),
       quota: z.number().optional().describe("Total space limit in bytes, INCLUDING snapshots and child datasets — this is the one that bounds what the dataset can consume from the pool (0 to remove)."),
-      refquota: z.number().optional().describe("Limit in bytes on REFERENCED data only — it does NOT count snapshots or child datasets, so it does not bound what this dataset can consume from the pool. Use quota for that. ⚠ On a busy dataset a refquota can also return ENOSPC to the application while the pool still has free space."),
+      refquota: z.number().optional().describe("Limit in bytes on REFERENCED data only — it does NOT count snapshots or child datasets, so it does not bound what this dataset can consume from the pool. Use quota for that. On a busy dataset a refquota can also return ENOSPC to the application while the pool still has free space."),
       reservation: z.number().optional().describe("Reservation in bytes"),
       refreservation: z.number().optional().describe("Reference reservation in bytes"),
       copies: z.number().optional().describe("Number of data copies (1-3)"),
@@ -561,7 +561,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
       atime: z.enum(["ON", "OFF"]).optional().describe("Access time tracking"),
       dedup: z.enum(["ON", "OFF", "VERIFY"]).optional().describe("Deduplication"),
       quota: z.number().optional().describe("Total space limit in bytes, INCLUDING snapshots and child datasets — this is the one that bounds what the dataset can consume from the pool (0 to remove)."),
-      refquota: z.number().optional().describe("Limit in bytes on REFERENCED data only — it does NOT count snapshots or child datasets, so it does not bound what this dataset can consume from the pool. Use quota for that. ⚠ On a busy dataset a refquota can also return ENOSPC to the application while the pool still has free space."),
+      refquota: z.number().optional().describe("Limit in bytes on REFERENCED data only — it does NOT count snapshots or child datasets, so it does not bound what this dataset can consume from the pool. Use quota for that. On a busy dataset a refquota can also return ENOSPC to the application while the pool still has free space."),
       reservation: z.number().optional().describe("Reservation in bytes"),
       refreservation: z.number().optional().describe("Reference reservation in bytes"),
       copies: z.number().optional().describe("Number of data copies (1-3)"),
@@ -586,7 +586,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
     "dataset_delete",
     [
       "Delete a dataset (destructive — requires confirm).",
-      "⚠ `recursive` does NOT mean \"delete child datasets\" here. Measured on TrueNAS 26.0-BETA.1:",
+      "`recursive` does NOT mean \"delete child datasets\" here. Measured on TrueNAS 26.0-BETA.1:",
       "on an ordinary NESTED dataset (a name containing '/'), recursive: true destroys EVERY SNAPSHOT",
       "of the target, unmounts the filesystem, LEAVES the dataset and all of its bytes in place, and",
       "returns true — so the call reads as a successful delete while the data is still there. The",
@@ -594,7 +594,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
       "no '/'). On a nested dataset that has snapshots this action REFUSES, reports the snapshot count,",
       "and requires acknowledge_snapshot_destruction: true to proceed. To remove such a dataset without",
       "destroying anything implicitly: delete its snapshots explicitly with snapshot_delete, then call",
-      "this with recursive omitted. ⚠ The middleware's own non-recursive error recommends the",
+      "this with recursive omitted. The middleware's own non-recursive error recommends the",
       "destructive flag by name; do not follow it.",
     ].join(" "),
     {
@@ -896,7 +896,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "snapshot_list",
-    "List all ZFS snapshots, optionally limited by count. Returns space accounting per snapshot (used/referenced/written/creation) — `used` is what destroying THAT snapshot alone would reclaim. ⚠ RESPONSE SHAPE — values are NOT top-level: each is {value, rawvalue, source, parsed} under `properties`, so the figure you want is properties.used.parsed (or .value, a STRING). ⚠ This differs from dataset_zfs_query, whose nodes use `raw` rather than `rawvalue` and carry no `parsed`. ⚠ SIZE: properties cost ~910 bytes/row against ~346 without, so roughly 280 snapshots fill the 256 KiB response cap. For a wide sweep, either page with limit/offset or pass properties: [] to get identity only.",
+    "List all ZFS snapshots, optionally limited by count. Returns space accounting per snapshot (used/referenced/written/creation) — `used` is what destroying THAT snapshot alone would reclaim. RESPONSE SHAPE — values are NOT top-level: each is {value, rawvalue, source, parsed} under `properties`, so the figure you want is properties.used.parsed (or .value, a STRING). This differs from dataset_zfs_query, whose nodes use `raw` rather than `rawvalue` and carry no `parsed`. SIZE: properties cost ~910 bytes/row against ~346 without, so roughly 280 snapshots fill the 256 KiB response cap. For a wide sweep, either page with limit/offset or pass properties: [] to get identity only.",
     {
       dataset: z.string().optional().describe("Filter by dataset name"),
       limit: z.number().optional().describe("Maximum number of snapshots to return"),
@@ -939,7 +939,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "snapshot_get",
-    "Get snapshot details by ID (e.g. 'tank/data@snap1'), including space accounting (used/referenced/written/creation). `used` is what destroying THAT snapshot alone would reclaim. ⚠ RESPONSE SHAPE — values are NOT top-level: each is {value, rawvalue, source, parsed} under `properties`, so read properties.used.parsed (or .value, a STRING), never node.used.",
+    "Get snapshot details by ID (e.g. 'tank/data@snap1'), including space accounting (used/referenced/written/creation). `used` is what destroying THAT snapshot alone would reclaim. RESPONSE SHAPE — values are NOT top-level: each is {value, rawvalue, source, parsed} under `properties`, so read properties.used.parsed (or .value, a STRING), never node.used.",
     {
       id: z.string().describe("Snapshot ID (e.g. 'tank/data@snap1')"),
       properties: z
@@ -1147,9 +1147,9 @@ export function register(server: McpServer, client: TrueNASClient): void {
         .describe(
           "Child datasets to exclude from a recursive task. Replaces the whole list — send the full set you want, not just additions.",
         ),
-      lifetime_value: z.number().optional().describe("Retention value. ⚠ Lowering this deletes existing snapshots that fall outside the new window."),
+      lifetime_value: z.number().optional().describe("Retention value. Lowering this deletes existing snapshots that fall outside the new window."),
       lifetime_unit: z.enum(["HOUR", "DAY", "WEEK", "MONTH", "YEAR"]).optional().describe("Retention unit"),
-      naming_schema: z.string().optional().describe("Naming schema, e.g. 'auto-%Y-%m-%d_%H-%M'. ⚠ Changing this orphans existing snapshots: retention matches by name, so snapshots under the old schema stop being pruned by this task."),
+      naming_schema: z.string().optional().describe("Naming schema, e.g. 'auto-%Y-%m-%d_%H-%M'. Changing this orphans existing snapshots: retention matches by name, so snapshots under the old schema stop being pruned by this task."),
       schedule: z
         .object({
           minute: z.string().optional(),
@@ -1162,7 +1162,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
         })
         .optional()
         .describe("Cron-style schedule"),
-      enabled: z.boolean().optional().describe("Enable or disable the task. ⚠ Disabling stops all future snapshots for this dataset tree."),
+      enabled: z.boolean().optional().describe("Enable or disable the task. Disabling stops all future snapshots for this dataset tree."),
       allow_empty: z.boolean().optional().describe("Create a snapshot even when nothing changed"),
     },
     async (params) => {
@@ -1173,7 +1173,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
       // `new = old.updated(data)`, i.e. it merges the delta onto the stored
       // record. So an omitted field is preserved, not nulled.
       //
-      // ⚠ That is a property of the upstream method, not of this handler, and
+      // That is a property of the upstream method, not of this handler, and
       // it is exactly the property Portainer's `git/redeploy` does NOT have —
       // there, omitting `Env` wipes it. Building a full object here and
       // filling the gaps with nulls would convert a safe partial edit into
@@ -1247,7 +1247,7 @@ function isNotSubscriptableError(message: string): boolean {
  * upstream in commit b237df99 (NAS-140147, 27.0.0-BETA.1), which rewrote the
  * body to `task.enabled` / `task.id`.
  *
- * ⚠ The manual workaround carries a trap, so it is spelled out rather than
+ * The manual workaround carries a trap, so it is spelled out rather than
  * merely named. zettarepl decides which snapshots a task's retention owns via
  * `PeriodicSnapshotTaskSnapshotOwner.owns_snapshot`, which requires
  * `schedule.should_run()` to accept the timestamp parsed out of the snapshot

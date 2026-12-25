@@ -134,14 +134,14 @@ const REDACTED = "[REDACTED]";
 /**
  * Credential-shaped VALUES, for the secrets a field-name filter cannot see.
  *
- * 🔑 **Why values at all.** `filterSensitiveFields` matches field NAMES. A
+ * **Why values at all.** `filterSensitiveFields` matches field NAMES. A
  * secret with no field name — a bare string result, a line inside an error
  * message, a traceback frame quoting the arguments that caused it — has nothing
  * to match, so the filter is structurally incapable of touching it. That was
  * recorded in `src/tools/jobs.ts` as a known residual, deliberately deferred.
  * This closes it for the shapes that can be recognised honestly.
  *
- * ⚠ **Every pattern here is a known credential FORMAT. There is deliberately no
+ * **Every pattern here is a known credential FORMAT. There is deliberately no
  * entropy or length heuristic, and that is a measured decision, not caution.**
  * Against a corpus of 6.5 MB of real responses from 83 tier-3 read actions on a
  * live TrueNAS 27.0 system, these patterns produced **zero** matches, while the
@@ -167,7 +167,7 @@ export const SECRET_VALUE_PATTERNS: { name: string; pattern: RegExp }[] = [
   // untouched by construction (they are allowlisted by name, too).
   {
     name: "private key block",
-    // ⚠ The body is length-bounded. `[\s\S]*?` with no bound is an unbounded
+    // The body is length-bounded. `[\s\S]*?` with no bound is an unbounded
     // scan from every `-----BEGIN` that has no matching `-----END`, and the
     // text this runs over can be megabytes. 16 KiB covers an RSA-4096 PEM
     // several times over; a longer block is caught by its header alone
@@ -209,7 +209,7 @@ export const SECRET_VALUE_PATTERNS: { name: string; pattern: RegExp }[] = [
   // that no longer says which host it pointed at is a worse diagnostic.
   {
     name: "URL credential",
-    // ⚠ EVERY quantifier here is bounded, and that is not stylistic.
+    // EVERY quantifier here is bounded, and that is not stylistic.
     // `[a-z][a-z0-9+.-]*:\/\/` is catastrophic on large input: a long run of
     // letters matches, fails to find `://`, and the engine retries from the
     // next offset — quadratic in the length of the text. Measured: scrubbing
@@ -313,7 +313,7 @@ export function filterSensitiveFields(data: unknown): unknown {
 /**
  * Default ceiling on a single response, in bytes.
  *
- * ⚠ **Measured against real reads before being chosen.** On one production
+ * **Measured against real reads before being chosen.** On one production
  * system, of 83 tier-3 read responses: `dataset_list` was **3.6 MiB**,
  * `app_available` 1.4 MiB, `snapshot_list` 983 KiB, and the fourth largest was
  * 76 KiB. So a 100 KiB cap — the obvious number — would have intercepted three
@@ -347,7 +347,7 @@ export const RESPONSE_CAP_EXEMPT: ReadonlySet<string> = new Set(["filesystem_get
 /**
  * What the cap did, as a value rather than as prose a caller has to recognise.
  *
- * 🔑 **The whole point of this type is that nothing downstream string-matches
+ * **The whole point of this type is that nothing downstream string-matches
  * the refusal.** The registry needs to know a block was withheld so it can set
  * `isError` on the result, and the obvious shortcut — test the text for
  * `"RESPONSE WITHHELD"` — is a recorded fact with no gate: reword the message
@@ -365,14 +365,14 @@ export type CapResult =
 /**
  * Apply the response cap to already-filtered, already-scrubbed text.
  *
- * 🔑 **Order is the point: scrub first, cap second.** Cutting first and
+ * **Order is the point: scrub first, cap second.** Cutting first and
  * scrubbing the remainder would let a credential that straddles the cut
  * survive as an unmatched fragment — the pattern no longer matches because
  * half of it was removed, so the scrubber reports clean on text that still
  * carries most of a key. Scrubbing the WHOLE text first means anything inside
  * the fragment below has already been through every pattern.
  *
- * ⚠ **An over-cap response is REFUSED, not silently truncated.** Truncated
+ * **An over-cap response is REFUSED, not silently truncated.** Truncated
  * JSON is worse than no JSON: it either fails to parse, or — the dangerous
  * case — parses as something smaller and plausible. This repo already made
  * that choice twice, for `filesystem_get` ("large files are refused, not

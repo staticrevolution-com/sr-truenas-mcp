@@ -13,7 +13,7 @@ import { clearDeclines } from "../confirmation.js";
 import type { FingerprintState, StateBinder, StateReadResult } from "../confirmation.js";
 
 /**
- * ⚠ Required since #87. The decline store is deliberately module state in a
+ * Required since #87. The decline store is deliberately module state in a
  * long-lived process, so without this a decline recorded by one test refuses
  * the next test's identical call — which is the feature working, not a bug,
  * and is worth knowing about when adding tests here.
@@ -26,7 +26,7 @@ const read = (rel: string) => readFileSync(resolve(REPO, rel), "utf8");
 /**
  * Human approval via MCP elicitation, with the two-call handshake as fallback.
  *
- * 🔑 **The property under test is not "elicitation works" — it is that
+ * **The property under test is not "elicitation works" — it is that
  * elicitation can never make things worse.** A client that cannot elicit, one
  * that claims it can and errors, and one that never answers must all land on
  * the existing warning text with the existing semantics. That is what makes
@@ -163,7 +163,7 @@ describe("a person who declines is a decision, not a missing parameter", () => {
 
     expect(ran).toBe(false);
     expect(out).toContain("DECLINED");
-    // ⚠ The failure mode this wording exists to prevent: a model reads a
+    // The failure mode this wording exists to prevent: a model reads a
     // refusal, sees that confirm: true is what the tier gate wants, and
     // supplies it — substituting its own judgement for the answer it just got.
     expect(out).toContain("Do NOT retry");

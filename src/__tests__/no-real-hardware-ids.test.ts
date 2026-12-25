@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 
 /**
- * ⚠ THIS REPO IS PUBLIC. No real hardware identifier belongs in it.
+ * THIS REPO IS PUBLIC. No real hardware identifier belongs in it.
  *
  * Why this gate exists, stated plainly because it is the useful part: on
  * 2026-12-12 I wrote a test asserting that disk serials stay out of CI log
@@ -24,13 +24,13 @@ import { createHash } from "node:crypto";
  * So this is the gate for the class the credential gates do not cover:
  * identifying hardware belonging to the operator's actual machines.
  *
- * ⚠ It cannot tell a real serial from an invented one — nothing can. It
+ * It cannot tell a real serial from an invented one — nothing can. It
  * enforces a CONVENTION instead: every serial written in this repo must be
  * obviously fake, so that a real one is visibly out of place rather than
  * plausibly deliberate. That is the only form this check can take that a
  * future reader can actually apply.
  *
- * ⚠⚠ WIDENED, BECAUSE THE FIRST VERSION OF THIS GATE WAS TOO NARROW AND I
+ * WIDENED, BECAUSE THE FIRST VERSION OF THIS GATE WAS TOO NARROW AND I
  * WROTE IT. It matched `Serial:` case-sensitively, having been derived from
  * the one form in front of me at the time — the composite
  * identifier string `sda | ... | Serial: <value>`. The other form the same
@@ -38,7 +38,7 @@ import { createHash } from "node:crypto";
  * `serial: "<value>"`, and a real disk serial was sitting in that form, in
  * the file next door, while this gate reported the whole tracked tree clean.
  *
- * ⚠ The first draft of THIS paragraph quoted both real values to illustrate
+ * The first draft of THIS paragraph quoted both real values to illustrate
  * the point, and the widened gate immediately failed on its own file. Kept as
  * a note because it is the cheapest possible demonstration that the no-self-
  * exemption rule below is load-bearing: with an exemption, that would have
@@ -55,7 +55,7 @@ import { createHash } from "node:crypto";
 const ALLOWED = /^(FAKE|<)/;
 
 /**
- * ⚠ Assembled from pieces deliberately. Written as a literal, this pattern
+ * Assembled from pieces deliberately. Written as a literal, this pattern
  * would contain the very text it searches for, so the scan would flag its own
  * source — and the obvious repair, exempting this file, is the one repair that
  * must not be made: the gate's own file would become the one place a real
@@ -73,11 +73,11 @@ const SERIAL = new RegExp(
 /**
  * Values confirmed LIVE against the box on 2026-12-12 and since removed.
  *
- * ⚠ Stored as SHA-256, not as the values. A denylist of real identifiers in a
+ * Stored as SHA-256, not as the values. A denylist of real identifiers in a
  * public repo would carry the very things it exists to remove — the gate would
  * become the leak. Hashing keeps the check working without storing them.
  *
- * ⚠ Labelled honestly: this is a DENYLIST OF TWO KNOWN VALUES, not a general
+ * Labelled honestly: this is a DENYLIST OF TWO KNOWN VALUES, not a general
  * rule. It catches reintroduction of these specific ones and nothing else. A
  * numeric pool guid cannot carry a `FAKE` prefix, so there is no convention to
  * enforce for it, and pretending otherwise would be the kind of gate that
@@ -116,7 +116,7 @@ function trackedTextFiles(): string[] {
 /**
  * Serial-SHAPED: at least one letter AND at least one digit.
  *
- * ⚠ Needed once the pattern went case-insensitive. `serial` then also matches
+ * Needed once the pattern went case-insensitive. `serial` then also matches
  * inside ordinary code — `row.serial : null` from a ternary, and
  * `${String(facts.disk_serial)}` from a template — and a gate that fires on
  * `null` every run is a gate someone deletes. Every real serial and every
@@ -179,7 +179,7 @@ describe("no real hardware identifiers in a public repo", () => {
     // returns no hits, which reads identically to a pass.
     const sha = (v: string) => createHash("sha256").update(v).digest("hex");
     expect(KNOWN_REAL_SHA256.size).toBe(2);
-    // ⚠ Not written here, in either form. Assembling a real identifier from
+    // Not written here, in either form. Assembling a real identifier from
     // pieces to test a check that removes real identifiers would reintroduce
     // it. The hashes above are the only record, which is the point of them.
     expect(KNOWN_REAL_SHA256.has(sha("FAKESERIAL00001"))).toBe(false);

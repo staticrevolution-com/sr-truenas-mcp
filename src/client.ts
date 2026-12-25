@@ -25,7 +25,7 @@ export interface TrueNASClientConfig {
    * Periodic `system.info` ping interval, in milliseconds. Default `0`
    * (disabled). Useful only for persistent-mode deploys where the same
    * WebSocket is held open across long idle gaps (e.g. a supervised
-   * sr-mcp-gateway backend); a stateless per-request gateway spawn tears
+   * gateway-supervised backend); a per-request gateway spawn tears
    * the session down anyway, so this is dead weight there.
    * Can be set via `TRUENAS_KEEPALIVE_INTERVAL_MS`.
    */
@@ -207,7 +207,7 @@ export class TrueNASClient {
       handshakeTimeout: 10_000,
       maxPayload: 10 * 1024 * 1024, // 10MB
 
-      // ⚠ ws 8.21 introduced a client-side `maxFragments` default of 16,384.
+      // ws 8.21 introduced a client-side `maxFragments` default of 16,384.
       // `maxPayload` bounds total SIZE; this bounds the number of FRAMES one
       // message may arrive in, and it is a new limit we never opted into.
       //

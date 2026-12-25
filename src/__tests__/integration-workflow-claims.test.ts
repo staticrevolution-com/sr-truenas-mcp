@@ -9,7 +9,7 @@ const read = (rel: string) => readFileSync(resolve(REPO, rel), "utf8");
 /**
  * Gates the real-hardware integration job's own properties.
  *
- * ⚠ This job is the one piece of CI that holds a production credential and
+ * This job is the one piece of CI that holds a production credential and
  * talks to a live system, and it runs where nobody is watching. Every claim
  * made about it — manual only, read-only, skips cleanly, logs no response
  * bodies — is a claim about a YAML file that no test would otherwise read, in
@@ -76,7 +76,7 @@ describe("the read-only integration job stays read-only and manual", () => {
   });
 
   it("logs no response bodies, and says why in the file", () => {
-    // ⚠ The repository and its Actions logs are public; a TrueNAS read
+    // The repository and its Actions logs are public; a TrueNAS read
     // returns dataset names, share paths, disk serials and user names.
     expect(script).toContain("No response bodies are printed");
     expect(wf).toContain("No response bodies are logged");

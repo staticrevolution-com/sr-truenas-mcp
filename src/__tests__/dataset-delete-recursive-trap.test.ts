@@ -32,7 +32,7 @@ interface StubImpl {
  *
  * These tests are about the recursive-snapshot trap, and their premise is a
  * dataset with no other dependants — so the consumer probes are answered
- * rather than left to throw. ⚠ Letting them throw would NOT have made these
+ * rather than left to throw. Letting them throw would NOT have made these
  * tests stricter: the in-use check fails closed on a failed probe, so every
  * delete would refuse for the wrong reason and the snapshot assertions below
  * would be testing a message they never reach. The in-use behaviour has its
@@ -386,7 +386,7 @@ describe("the surrounding gates are untouched", () => {
       }),
     );
     expect(text).toContain("HIGH-RISK");
-    // ⚠ This assertion was `calls).toEqual([])` until state-bound
+    // This assertion was `calls).toEqual([])` until state-bound
     // confirmation existed. The warning path now READS live state, because the
     // state is what the approval is bound to — so the honest invariant is not
     // "no calls" but "nothing that changes anything", which is what the gate

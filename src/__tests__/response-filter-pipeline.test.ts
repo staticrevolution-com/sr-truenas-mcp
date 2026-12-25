@@ -29,7 +29,7 @@ describe("Response filtering through the action pipeline", () => {
     const registry = makeStubRegistry([
       {
         id: 9,
-        name: "charmworkspaces",
+        name: "devworkspaces",
         password: "top-level-secret",
         devices: [
           { attributes: { dtype: "DISPLAY", type: "SPICE", password: "nested-spice-secret" } },
@@ -43,16 +43,16 @@ describe("Response filtering through the action pipeline", () => {
     expect(text).not.toContain("nested-spice-secret");
     expect(text).toContain("[REDACTED]");
     // Non-sensitive fields are preserved.
-    expect(text).toContain("charmworkspaces");
+    expect(text).toContain("devworkspaces");
     expect(text).toContain("DISPLAY");
   });
 
   it("leaves a benign payload unchanged (no over-redaction)", async () => {
-    const registry = makeStubRegistry([{ id: 9, name: "charmworkspaces", vcpus: 4 }]);
+    const registry = makeStubRegistry([{ id: 9, name: "devworkspaces", vcpus: 4 }]);
     const text = textOf(await registry.execute("vm", "vm_list", {}));
 
     expect(text).not.toContain("[REDACTED]");
-    expect(text).toContain("charmworkspaces");
+    expect(text).toContain("devworkspaces");
     expect(text).toContain('"vcpus": 4');
   });
 

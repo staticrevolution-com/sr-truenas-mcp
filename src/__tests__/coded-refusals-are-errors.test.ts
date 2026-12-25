@@ -15,13 +15,13 @@ import { dispatch } from "../mcp-adapter.js";
  * this family was milder than the response-cap case that preceded it, but it
  * made the same false claim.
  *
- * 🔑 **The discriminator is not "was this a refusal" but "does re-calling as
+ * **The discriminator is not "was this a refusal" but "does re-calling as
  * instructed yield the data".** It does not here: no retry fixes a misspelled
  * action, and nothing the CALLER does fixes a read-only refusal at all — only
  * the operator restarting the server. The confirm-gate warning and REASON
  * REQUIRED are the opposite case, which is why they stay successes.
  *
- * ⚠ Asserted through `dispatch()`, not `registry.execute()`. The promotion
+ * Asserted through `dispatch()`, not `registry.execute()`. The promotion
  * happens at the SDK boundary, so a test against `execute` would pass while
  * the client still saw a success — and `execute`'s own return is deliberately
  * unchanged in shape apart from the added `code`.
@@ -55,7 +55,7 @@ describe("a coded refusal is an error result", () => {
   const cases: Array<[string, string, string, string]> = [
     // [label, category, action, expected code]
     ["an unknown action", "storage", "dataset_delte", "unknown_action"],
-    // ⚠ BOTH must be bogus to reach `unknown_category`. Tools are keyed by
+    // BOTH must be bogus to reach `unknown_category`. Tools are keyed by
     // action name, not by (category, action), so a misspelled category with a
     // REAL action resolves the tool and reports `wrong_category` instead —
     // which is the more useful answer, and is asserted separately below. The
@@ -137,7 +137,7 @@ describe("a coded refusal is an error result", () => {
 
 describe("the promotion fires on the CODE, never on an error key", () => {
   it("an UNCODED top-level error object stays a success", async () => {
-    // 🔑 This is the case that actually exercises the guard's `code`
+    // This is the case that actually exercises the guard's `code`
     // requirement, and it was added after a mutation exposed that nothing did.
     //
     // Promoting on the `error` key alone — the obvious shortcut — would make
@@ -164,7 +164,7 @@ describe("the promotion fires on the CODE, never on an error key", () => {
   });
 
   it("a handler payload containing an `error` field stays a success", async () => {
-    // ⚠ HONEST SCOPE: this case does NOT exercise the guard. `job_list`
+    // HONEST SCOPE: this case does NOT exercise the guard. `job_list`
     // returns a content ENVELOPE, so it is passed through before
     // `isActionRefusal` is ever consulted — verified by mutating the guard to
     // promote on the error key alone, which left this case passing and was

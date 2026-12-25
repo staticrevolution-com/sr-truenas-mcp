@@ -7,7 +7,7 @@ import { validateDatasetName } from "../validation.js";
  * Regression gates for #81 — `dataset_zfs_query` rejected snapshot paths with
  * a charset error.
  *
- * ⚠ THE ISSUE'S PROPOSED FIX WAS WRONG, and these gates exist mostly to stop
+ * THE ISSUE'S PROPOSED FIX WAS WRONG, and these gates exist mostly to stop
  * it being applied later. #81 asked for a `validateZfsResourceName` that
  * permits `@`, on the premise that "`zfs.resource.query` underneath is happy
  * to be asked about a snapshot". That premise was explicitly unverified, and

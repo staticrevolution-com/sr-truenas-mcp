@@ -17,7 +17,7 @@ import { ToolRegistry } from "../registry.js";
  * could not see a response that was simply too big. Both were recorded as
  * known residuals rather than fixed.
  *
- * ⚠ **The false-positive corpus below is the load-bearing half of this file.**
+ * **The false-positive corpus below is the load-bearing half of this file.**
  * A scrubber that mangles normal output gets switched off, and the field-name
  * layer goes with it. The shapes in BENIGN are the ones that actually occur in
  * TrueNAS responses — they were taken from a 6.5 MB corpus of real tier-3 read
@@ -29,7 +29,7 @@ import { ToolRegistry } from "../registry.js";
 /**
  * Credential shapes that MUST be caught.
  *
- * 🔑 **Every fixture is credential-SHAPED but deliberately NOT VALID, and the
+ * **Every fixture is credential-SHAPED but deliberately NOT VALID, and the
  * rule is written down here so it reads as what it is.** A test for a secret
  * scrubber has to contain things that look like secrets. Three scanners read
  * this repository and none can tell a fixture from a leak: this machine's
@@ -46,7 +46,7 @@ import { ToolRegistry } from "../registry.js";
  *     requires digits, a key body that is not base64. A provider's validity
  *     check therefore rejects it, which is what push protection asks for.
  *
- * ⚠ This is the opposite of hiding a secret from a scanner. A real credential
+ * This is the opposite of hiding a secret from a scanner. A real credential
  * put through this rule would stop being a credential: the marker is visible,
  * in-band and load-bearing, and nothing here is split, encoded or assembled to
  * slip past a pattern. The values still match THIS server's scrubber in full,
@@ -61,11 +61,11 @@ const MUST_REDACT: [string, string][] = [
   ["TrueNAS API key", "3-EXAMPLEnotarealtruenaskeyEXAMPLEnotarealkey000000"],
   ["Anthropic key", "sk-ant-api03-EXAMPLE-not-a-real-key-000000000000"],
   ["OpenAI-style key", "sk-EXAMPLEnotarealkey00000000000"],
-  // ⚠ A real ghp_ token ends in a checksum over the rest, which is how a
+  // A real ghp_ token ends in a checksum over the rest, which is how a
   // scanner tells a token from a lookalike. This one cannot satisfy it.
   ["GitHub token", "ghp_EXAMPLEnotarealtoken000000000000000000"],
   ["GitHub fine-grained", "github_pat_EXAMPLE_notarealtoken00000000000000000000"],
-  // ⚠ The one push protection flagged. A Slack token's first two segments are
+  // The one push protection flagged. A Slack token's first two segments are
   // digits; these are not, so the format fails before any validity check.
   ["Slack token", "xoxb-EXAMPLE-not-a-real-slack-token-000000"],
   ["GitLab token", "glpat-EXAMPLEnotarealtoken00"],
@@ -83,7 +83,7 @@ const MUST_REDACT: [string, string][] = [
 ];
 
 /**
- * ⚠ TODO / DO NOT RE-ADD WITHOUT READING THIS.
+ * TODO / DO NOT RE-ADD WITHOUT READING THIS.
  *
  * There is **no PEM fixture here, and no behavioural test for the
  * private-key patterns**, on purpose. Two tests were written and removed:
@@ -97,15 +97,15 @@ const MUST_REDACT: [string, string][] = [
  * matched token containing `EXAMPLE`/`dummy`/`sample`, and that one does not,
  * because a real key header is a real key header. So no placeholder value can
  * satisfy it, and the only escapes are an in-line allowlist pragma or a change
- * to the hook. **Warren chose neither** (2026-12-02): no pragma, no label
+ * to the hook. Neither was chosen: no pragma, no label
  * trick, no hook change, and the behavioural coverage goes instead.
  *
  * What still covers those two patterns, and what does not:
- *   - ✅ they are asserted to exist and to carry a format anchor, and to have
+ *   - they are asserted to exist and to carry a format anchor, and to have
  *     no unbounded scan over a wide character class — see the two structural
  *     tests below. The bound is what stopped the redactor being a denial of
  *     service, so that is the property most worth holding.
- *   - ❌ nothing here proves a real block is redacted end to end, or that the
+ *   - nothing here proves a real block is redacted end to end, or that the
  *     backstop fires on a truncated one. That is a known, accepted gap.
  *
  * If you re-add a fixture you will hit the same wall. The question to take to
@@ -122,7 +122,7 @@ const CONNECTION_STRING = "postgres://litellm:EXAMPLEnotarealpassword@db.interna
  * genuinely returns from a read action.
  */
 const BENIGN: [string, string][] = [
-  // ⚠ Synthetic on purpose. This was data-pool's REAL guid, which uniquely
+  // Synthetic on purpose. This was data-pool's REAL guid, which uniquely
   // identifies the operator's production pool, in a PUBLIC repo. The assertion
   // is about the SHAPE — a 19-digit decimal must not be scrubbed — so an
   // obviously fake 19-digit number tests exactly the same thing.
@@ -134,7 +134,7 @@ const BENIGN: [string, string][] = [
     "data-pool/.ix-virt/images/7cee93ab1f568558b6acf45c39d3267769e1e284a54bd8a031533bf571e7aa10.block",
   ],
   ["app id (32 lowercase alnum)", "vlssrel0bhuasutipj1fg2f6in378h1i"],
-  // ⚠ Synthetic on purpose — this was a real serial from the box. Same shape.
+  // Synthetic on purpose — this was a real serial from the box. Same shape.
   ["disk serial", "FAKESERIAL00001"],
   ["disk wwn/lunid", "5002538e40a22b1c"],
   ["snapshot name", "data-pool/apps/litellm@auto-apps-2026-12-02_03-00"],
@@ -223,7 +223,7 @@ describe("the false-positive floor: real TrueNAS values are untouched", () => {
   });
 
   it("does not redact this server's own confirm_token", () => {
-    // ⚠ A real near-miss: the token's payload is base64 of JSON, so it starts
+    // A real near-miss: the token's payload is base64 of JSON, so it starts
     // with `eyJ` exactly like a JWT. It survives only because it has TWO
     // dot-separated segments and the JWT pattern requires three. If that
     // pattern is ever loosened, state-bound confirmation breaks in a way that
@@ -245,7 +245,7 @@ describe("the false-positive floor: real TrueNAS values are untouched", () => {
     // bare alnum-24 rule 159 times. Every pattern here is a published
     // credential FORMAT — except one, and it is named rather than hidden.
     //
-    // ⚠ The exception is the TrueNAS API key, `<id>-<40+ alnum>`, which has no
+    // The exception is the TrueNAS API key, `<id>-<40+ alnum>`, which has no
     // literal prefix to anchor to because TrueNAS does not give it one. It is
     // the most important shape to catch here: it is this server's own
     // credential, and the middleware audit log stores it in plaintext. It
@@ -300,7 +300,7 @@ describe("the response cap refuses rather than truncating", () => {
   });
 
   it("scrubs BEFORE capping, so a secret straddling the cut is still redacted", () => {
-    // 🔑 The ordering argument, as a test, with the arithmetic derived rather
+    // The ordering argument, as a test, with the arithmetic derived rather
     // than hardcoded — a fixture of a different length silently stopped
     // straddling the boundary when these values were last changed.
     //
@@ -315,7 +315,7 @@ describe("the response cap refuses rather than truncating", () => {
     const recognisable = secret.slice(0, SURVIVING_CHARS);
     expect(recognisable.length).toBeLessThan(secret.length);
 
-    // ⚠ The quote matters. These patterns are word-boundary anchored, so a
+    // The quote matters. These patterns are word-boundary anchored, so a
     // secret glued directly onto other word characters ("yyyyghp_…") is not
     // matched at all — a real limitation of value scrubbing, and the reason
     // the fixture is delimited the way a credential appears in real output.
@@ -374,7 +374,7 @@ describe("the response cap refuses rather than truncating", () => {
 
 describe("the scrubber itself must not be a denial of service", () => {
   /**
-   * ⚠ Found by the suite hanging, not by review.
+   * Found by the suite hanging, not by review.
    *
    * The URL-credential pattern began life as
    * `[a-z][a-z0-9+.-]*:\/\/…`, which is catastrophic on large input: a long
@@ -388,9 +388,9 @@ describe("the scrubber itself must not be a denial of service", () => {
    * synthetic worst case.
    */
   it("scrubs a megabyte of hostile-shaped text quickly", () => {
-    // ⚠ A `-----BEGIN … PRIVATE KEY-----` header belongs in this input and is
+    // A `-----BEGIN … PRIVATE KEY-----` header belongs in this input and is
     // absent for the reason given above the removed PEM fixture: the local
-    // secret gate refuses the literal and Warren declined every exemption. So
+    // secret gate refuses the literal and no exemption was wanted. So
     // this covers the URL-credential pattern — the one that actually hung —
     // and not the private-key patterns' behaviour on large input.
     const hostile = [

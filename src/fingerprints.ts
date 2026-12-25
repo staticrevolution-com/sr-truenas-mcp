@@ -7,7 +7,7 @@
  * holds neither — it receives a `Fingerprinter` callback, so `registry.ts`
  * still has no TrueNAS client and no middleware method names in it.
  *
- * 🔑 **Choosing the facts is the whole design, and the test is "would a change
+ * **Choosing the facts is the whole design, and the test is "would a change
  * in this fact mean the approval was for something else?"**
  *
  * The non-obvious one is **creation time**. `dataset_delete` on
@@ -17,7 +17,7 @@
  * thing being destroyed is a different dataset. Nothing in a boolean `confirm`
  * can see that. `creation` can, and it is the fact most worth having.
  *
- * ⚠ Only the four widest-blast-radius actions have hooks. Every other action
+ * Only the four widest-blast-radius actions have hooks. Every other action
  * keeps the existing behaviour exactly — no token in the warning, no
  * annotation on the result — because a hook is a promise that the facts it
  * picked are the ones that matter, and that promise should not be made 115
@@ -115,7 +115,7 @@ async function datasetFingerprint(
  * Read the state for one action. Returns undefined for any action without a
  * hook, which is what keeps the rest of the surface unchanged.
  *
- * ⚠ Every call in here is a READ, and that is load-bearing: this runs before
+ * Every call in here is a READ, and that is load-bearing: this runs before
  * the handler's own `validateDatasetName`, so the identifier it passes to
  * `pool.dataset.query` has not been validated yet. It travels as a query
  * filter VALUE, never as a path, and nothing here writes — so an invalid name
@@ -183,7 +183,7 @@ async function readFingerprint(
           reason:
             id === undefined
               ? '"id" was not supplied, so there is no pool to read'
-              // ⚠ The numeric-vs-string trap: a caller passing "1" gets the
+              // The numeric-vs-string trap: a caller passing "1" gets the
               // same empty block as one passing nothing, and the string form
               // is what a shell or a JSON template produces by default.
               : `"id" must be a pool id as a NUMBER, not a string, got ${JSON.stringify(id)}`,
@@ -225,7 +225,7 @@ async function readFingerprint(
         return {
           kind: "unbindable",
           parameter: "dev_name",
-          // ⚠ The case from #86, found on a live v1.7.0 deploy: the call was
+          // The case from #86, found on a live v1.7.0 deploy: the call was
           // `{"dev": "sda"}`. `dev` is dropped silently (#29) and `dev_name`
           // is absent, so the caller saw a full tier-1 invitation to wipe a
           // disk with no serial, no pool-membership line and no token.
@@ -275,7 +275,7 @@ async function readFingerprint(
 /**
  * The actions that have a hook.
  *
- * ⚠ Asserted against the switch above by the test suite, not trusted. A list
+ * Asserted against the switch above by the test suite, not trusted. A list
  * beside a switch is two things that can disagree, and the one that decides
  * behaviour is the switch.
  */

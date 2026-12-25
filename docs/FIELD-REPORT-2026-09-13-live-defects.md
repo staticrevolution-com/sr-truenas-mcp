@@ -2,7 +2,7 @@
 
 **Target:** TrueNAS `26.0.0-BETA.1`, WebSocket JSON-RPC 2.0 (`wss://<host>:444/websocket`).
 **Server:** `sr-truenas-mcp` 1.2.1 (defects found); fixes released in 1.3.0.
-**Status:** four fixed here, one is upstream and cannot be fixed here — ✅ **that one (#4) is resolved on TrueNAS 27.0, confirmed 2026-10-27;** see the note in its section.
+**Status:** four fixed here, one is upstream and cannot be fixed here — **that one (#4) is resolved on TrueNAS 27.0, confirmed 2026-10-27;** see the note in its section.
 
 Five problems surfaced in a single operator session. Individually each looked
 small; together they turned a fifteen-minute task into an hour and briefly put a
@@ -61,7 +61,7 @@ snapshot_list dataset=<pool>/apps/<app> limit=50    ->  []        <- same datase
 snapshot_list dataset=<pool>/apps/<app> limit=3000  ->  21 rows   <- same filter
 ```
 
-🔑 **That is the entire "intermittent".** It worked exactly when the dataset
+**That is the entire "intermittent".** It worked exactly when the dataset
 happened to fall inside the fetched page. A defect that is *sometimes* right is
 more dangerous than one that always fails, because it passes the spot check you
 run before trusting it — and here the wrong answer was an empty list, which
@@ -136,7 +136,7 @@ Three deliberate refusals rather than conveniences:
 - **`filesystem_put` stats the file back**, so an enqueued-but-ineffective write
   is not reported as a write, and the caller gets the resulting size and mode.
 
-⚠ **Two things the live run corrected about that last point**, both of which had
+**Two things the live run corrected about that last point**, both of which had
 been asserted from a reading of the code rather than measured:
 
 - `filesystem.put` calls `os.makedirs()` for a missing parent, so a **missing
@@ -153,7 +153,7 @@ been asserted from a reading of the code rather than measured:
 The 16 MiB ceiling is about the context window, not the NAS. It exists so that
 "read me this disk image" fails immediately and cheaply.
 
-### ⚠ There is no way to delete a file, and there is no point looking for one
+### There is no way to delete a file, and there is no point looking for one
 
 **Not `filesystem.unlink`, not under any other name, anywhere in the 781.** The
 whole method surface was enumerated and searched, not just `filesystem.*`. The
@@ -202,14 +202,14 @@ unchanged everywhere else.
 
 **Evidence: reproduced live and read from upstream source. Not fixable; the error message is now useful.**
 
-> ✅ **RESOLVED BY UPGRADE, confirmed 2026-10-27 on TrueNAS `27.0.0-RC.1`.**
+> **RESOLVED BY UPGRADE, confirmed 2026-10-27 on TrueNAS `27.0.0-RC.1`.**
 > Everything below remains accurate **for 26.0**, which is the release it was
 > measured against, and is kept as history rather than rewritten. On 27.0 the
 > action works: a periodic snapshot task was run on demand, it produced a
 > snapshot named from its own `naming_schema`, and the call returned `null` —
 > normal for this middleware method, which reports nothing on success.
 >
-> ⚠ **The run was performed by a different operator session, so that half is
+> **The run was performed by a different operator session, so that half is
 > testimony rather than this repo's own measurement.** What was verified
 > independently is the **artefact**: a tier-3 `snapshot_list` on the target
 > dataset returns the expected snapshot, and its `createtxg` falls between those
@@ -265,7 +265,7 @@ The other five annotated methods on `pool.snapshottask` (`do_create`,
 `new.enabled`. The remaining subscripts in that file are on `replication_task`,
 which comes from a dict-returning service.
 
-### ⚠ The obvious workaround has a trap, so the error spells it out
+### The obvious workaround has a trap, so the error spells it out
 
 `snapshot_create` reproduces the effect — but retention is **name-derived, not
 creator-derived**. From `zettarepl/snapshot/task/snapshot_owner.py`, a task owns
@@ -307,25 +307,17 @@ pin* — recorded as such rather than as a fact, because the whole reason this
 defect exists is that the pin had been asserted from memory three times and was
 wrong each time.
 
-**Confirmed 2026-09-15** against the authoritative record,
-`GET /api/v1/backends/truenas` on the gateway's admin plane:
+**Confirmed 2026-09-15** by reading the gateway's own record of which image it
+runs, which named the version the inference had predicted.
 
-```
-runtime_image: ghcr.io/staticrevolution-com/sr-truenas-mcp:v1.2.1
-```
+Three earlier written records had each named a different version, and all three
+were wrong. None of them would ever have contradicted the others, because none
+was derived from the running server; only reading the record settled it.
 
-The inference was right, and the pin is exactly master. Note what the three prior
-claims had been: a peer session said `:v1.1.1`, this project's session memory said
-`:v1.1.2`, and this repository's `CLAUDE.md` records the pin having drifted twice
-before that. None of those sources would ever have contradicted each other; only
-reading the record settled it.
-
-The real defect is that the question needed inferring at all. `BUILD_VERSION`
+The real defect is that the question needed inferring at all. The build string
 has always existed and `--version` prints it, but nothing exposed it over the
 tool plane, so "what is actually deployed?" could only be answered by exec-ing
-into a container — and was consequently answered from memory, and drifted. This
-repository's own `CLAUDE.md` already carries a note that the recorded pin
-drifted twice.
+into a container — and was therefore answered from memory, and drifted.
 
 **Fix:** `system_mcp_version` (tier 3). One read-only call, answerable even when
 the NAS is unreachable, which is exactly when you need it. A recorded fact with
@@ -358,7 +350,7 @@ Two fixes. `waitForJob` now attempts the reconnect itself after the backoff slee
 `putFileContent` opens the WebSocket before sending any bytes, which also fails
 fast on bad credentials instead of after pushing a payload.
 
-🔑 **Why no test caught it.** Every existing `waitForJob` test begins with
+**Why no test caught it.** Every existing `waitForJob` test begins with
 `await client.connect()`, and every unit test of the new actions stubs the client
 entirely. The one precondition that mattered — *nothing has connected yet* — was
 the one no test established. The regression gate deliberately omits the `connect()`
@@ -378,7 +370,7 @@ that answers every call cannot express "nothing has happened yet".
 | 1 | `snapshot_list` filtered client-side after server-side paging | reproduced live | fixed — filter pushed to the server |
 | 2 | no file content read/write | surface enumerated live; HTTP contract from source; transfers not live-exercised | `filesystem_get` + `filesystem_put` added; **delete impossible, documented** |
 | 3 | `/mnt/` guard applied to `home` | reproduced live | fixed — `validateHomeDirectory` |
-| 4 | `snapshot_task_run` EINVAL | reproduced live + upstream source | upstream bug on 26.0; actionable diagnosis added — ✅ **fixed by the 27.0 upgrade, confirmed 2026-10-27** |
+| 4 | `snapshot_task_run` EINVAL | reproduced live + upstream source | upstream bug on 26.0; actionable diagnosis added; **fixed by the 27.0 upgrade, confirmed 2026-10-27** |
 | 5 | own version unreportable | **confirmed** — backend pin read as `:v1.2.1` | `system_mcp_version` added |
 | 6 | `waitForJob` never reconnected on the upload path | reproduced live | fixed + regression-gated |
 

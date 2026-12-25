@@ -2,8 +2,8 @@
 
 **Status:** triaged; fixes landed (see below) · **Origin:** live service-deploy session, 2026-06-12
 
-During a service deploy, an agent session drove the deployed `sr-truenas-mcp` (federated
-via AgentGateway) against a production box now running **TrueNAS 26.0.0-BETA.1**. REST v2
+During a service deploy, an MCP client drove a deployed `sr-truenas-mcp` behind a
+gateway, against a production box running **TrueNAS 26.0.0-BETA.1**. REST v2
 is fully removed in 26.0 (`/api/v2.0/*` 404s); the WebSocket JSON-RPC API is the only API
 surface. Three bugs surfaced; each was triaged against the source and root-caused. This
 document is the durable record. (GitHub Issues were disabled on this repo when
@@ -77,9 +77,8 @@ categories; unknown action in a valid category lists that category's actions; th
 
 - **Version awareness:** the category-list discovery output now points callers at
   `system_version` (category `system`), since API behavior differs across TrueNAS majors.
-- **Endpoint documentation:** the production endpoint reference was recorded in the
-  private homelab docs (deliberately not in this public repo); `CLAUDE.md` § Deployment
-  points there.
+- **Endpoint documentation:** `CLAUDE.md` § Deployment describes what a deployment
+  needs to reach, without naming any particular host.
 
 ## Deferred follow-ups
 
@@ -93,13 +92,11 @@ categories; unknown action in a valid category lists that category's actions; th
    whether to wait, poll, or keep returning the id — the deliberate cases should say so in
    their descriptions.
 3. **Deploy the fixes (v1.0.1).** These fixes exist in source only; the deployed binary
-   predates them. Ship via the normal channel: cut the `v1.0.1` tagged release (CI builds
-   the binary tarball + GHCR image), then point the `sr-mcp-gateway` truenas backend at the
-   new version and let the supervisor restart it. (Production now federates via
-   `sr-mcp-gateway`, which replaced the decommissioned `sr-agentgateway` — backends are
-   runtime-registered, not baked into a combined image.) Verify with `sr-truenas-mcp
-   --version` after deploy.
+   predates them. Ship through the normal channel: cut the `v1.0.1` tagged release, which
+   builds the binary tarball and the GHCR image, then point the gateway backend at the new
+   version and let it restart. Verify with `sr-truenas-mcp --version` afterwards, rather
+   than assuming the restart picked up what you expected.
 
 Structured discovery output (machine-readable category/tier metadata) remains tracked
-separately in [`TOOL-SURFACE-EVALUATION.md`](./TOOL-SURFACE-EVALUATION.md) — deferred to
-`sr-mcp-gateway` Phase C.
+separately in [`TOOL-SURFACE-EVALUATION.md`](./TOOL-SURFACE-EVALUATION.md), and is
+deferred.

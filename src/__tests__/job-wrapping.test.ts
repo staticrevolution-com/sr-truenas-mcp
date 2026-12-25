@@ -12,7 +12,7 @@ const SRC = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /**
  * Every source file that could call `client.call`, not just `src/tools/`.
  *
- * ⚠ Scoping this to `src/tools/` was a latent hole: `src/disk-usage.ts`
+ * Scoping this to `src/tools/` was a latent hole: `src/disk-usage.ts`
  * (added in a sibling PR) is the first non-tools module to call `client.call`
  * directly, and a future `@job` call there would have been ungated with
  * nothing to say so. A gate scoped to where the problem happened to live the
@@ -90,7 +90,7 @@ describe("Every @job middleware call is wrapped", () => {
   });
 
   it("awaits awaitJobResult — it is async, and an unawaited call serialises to {}", () => {
-    // ⚠ This is not hypothetical. The 2026-09-26 sweep wrapped 36 call sites
+    // This is not hypothetical. The 2026-09-26 sweep wrapped 36 call sites
     // and omitted the outer `await` on all 18 `awaitJobResult` ones.
     // `JSON.stringify(Promise)` is `{}`, and TypeScript does not object
     // because `JSON.stringify` accepts `any` — so it compiled, and all 305
@@ -136,7 +136,7 @@ describe("Every @job middleware call is wrapped", () => {
  * returned `note`. Discovery is where that belongs: a caller choosing between
  * actions reads `listActions`, not a payload it has not received yet.
  *
- * ⚠ This gate is deliberately NOT a list of the 24 action names. It derives
+ * This gate is deliberately NOT a list of the 24 action names. It derives
  * one side by scanning for `describeAsyncJob` in the source and the other from
  * the BUILT registry's descriptions, and asserts the two sets are equal. A
  * 25th async action that forgets the hint fails here, and so does a synchronous

@@ -138,7 +138,7 @@ describe("read-only mode is stated, not left as an absence", () => {
   });
 
   it("a category emptied by read-only explains why instead of reporting nothing found", () => {
-    // ⚠ Measured: with the current tier map NO category empties out — every
+    // Measured: with the current tier map NO category empties out — every
     // one of the 17 keeps at least one tier 3 action — so this branch is
     // defensive rather than reachable today, and the gate says so instead of
     // pretending otherwise. It is still worth holding: a reclassification, or

@@ -12,7 +12,7 @@
  * from `core.get_methods` on TrueNAS **26.0.0-BETA.1** (2026-09-24): 101 of the
  * 781 published methods carry the `@job` flag.
  *
- * ⚠ It is therefore a recorded fact, and it can decay — a future TrueNAS may
+ * It is therefore a recorded fact, and it can decay — a future TrueNAS may
  * make a method a job, or stop. `src/__tests__/job-wrapping.test.ts` gates the
  * half that IS derivable: that every call to a method named here is wrapped.
  * Re-capture this list when targeting a new TrueNAS major.

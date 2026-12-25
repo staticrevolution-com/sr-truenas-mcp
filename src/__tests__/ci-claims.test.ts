@@ -41,7 +41,7 @@ describe("Documented CI behaviour matches ci.yml", () => {
   });
 
   it("the blocking audit has not been quietly relaxed to critical-only", () => {
-    // ⚠ Load-bearing. Dropping to `--audit-level=critical` would make the job
+    // Load-bearing. Dropping to `--audit-level=critical` would make the job
     // pass while silently ignoring the entire `high` class — which is where
     // the `ws` advisory that motivated this gate lives. If a genuinely
     // unreachable advisory blocks a release, add a dated `overrides` entry so
@@ -120,7 +120,7 @@ describe("Renovate config is self-contained", () => {
  * `BUILD_VERSION`. So v1.4.2 shipped an asset literally named
  * `sr-truenas-mcp-1.4.0.tgz` while the image correctly reported `1.4.2`.
  *
- * ⚠ Note which half was fine: the DEPLOYED artifact is the image, so
+ * Note which half was fine: the DEPLOYED artifact is the image, so
  * `system_mcp_version` was telling the truth the whole time. The drift was in
  * the release assets, not in production — the opposite of what the stale
  * manifest suggests at a glance.
@@ -150,7 +150,7 @@ describe("release.yml asserts the manifest matches the release tag", () => {
     // parses it, so a crafted tag name would execute as code. `"$TAG"` is only
     // ever a value.
     //
-    // ⚠ Scoped to the whole workflow deliberately, not to the assertion step.
+    // Scoped to the whole workflow deliberately, not to the assertion step.
     // When this was raised, the step under review was one of FOUR jobs doing
     // it -- `binary` and `npm-tarball` interpolated the tag straight into a
     // `gh release upload`, and `docker` assigned it the same way. A test
@@ -197,7 +197,7 @@ describe("release.yml asserts the manifest matches the release tag", () => {
  * shape as the doc-sync gate: the check is that the sources agree, not that
  * they equal something written down.
  *
- * ⚠ `engines` is deliberately NOT part of this set. It governs the npm
+ * `engines` is deliberately NOT part of this set. It governs the npm
  * package, whose `dist/*.js` is emitted by `tsc` at `target: ES2022`; only the
  * bundle and the binary carry Node 26 syntax. Different artifacts, different
  * floors — folding `engines` in here would force them to move together and
@@ -240,7 +240,7 @@ describe("Every artifact names the same Node major", () => {
 
     // `Node.js 18+` is the npm package's floor (engines), a different claim
     // about a different artifact — so only bare, unsuffixed majors count.
-    // ⚠ The `\b` is load-bearing. Without it the engine backtracks to a
+    // The `\b` is load-bearing. Without it the engine backtracks to a
     // single digit — `Node.js 18+` matched as major "1", whose next character
     // is "8" rather than "+", so the lookahead let it through. The first
     // version of this test failed exactly that way, which is the argument for

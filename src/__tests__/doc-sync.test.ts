@@ -202,7 +202,7 @@ describe("Doc-sync drift gate (B7)", () => {
  * row corrected an adjacent claim and left these, because each was the
  * next-door subject every time.
  *
- * 🔑 A per-test total cannot be derived in-repo, which is why it kept
+ * A per-test total cannot be derived in-repo, which is why it kept
  * decaying. Counting `it(` and `test(` calls gives 329; the suite reports 378,
  * because five `it.each(...)` calls expand to 49 tests. Expanding them
  * statically means evaluating array literals — one of them is a variable
@@ -229,7 +229,7 @@ describe("Test-suite claims in the docs", () => {
     ["COMPARISON.md", read(resolve(REPO, "COMPARISON.md"))],
   ];
 
-  // ⚠ The **bold** is the scope marker, and it is load-bearing. COMPARISON.md
+  // The **bold** is the scope marker, and it is load-bearing. COMPARISON.md
   // is a comparison: its table also states "6 test files" for a THIRD-PARTY
   // project, which this gate must not hold to our count. An unbolded figure is
   // someone else's; ours is bolded, which is how that file already wrote it.
@@ -254,7 +254,7 @@ describe("Test-suite claims in the docs", () => {
   });
 
   it("no doc re-pins a per-test count, because nothing can re-derive one", () => {
-    // ⚠ Scope: the living docs only. CHANGELOG.md and the PLAN-* files state
+    // Scope: the living docs only. CHANGELOG.md and the PLAN-* files state
     // counts as of a dated release and are correct AS history — gating them
     // would force rewriting the record every time the suite grows.
     const living = ["README.md", "COMPARISON.md", "CLAUDE.md", "CONTRIBUTING.md"];
@@ -293,7 +293,7 @@ describe("Test-suite claims in the docs", () => {
  *   - `src/index.ts` reported `version: "1.1.2"` in the MCP handshake, which is
  *     what every connecting client is told the server is.
  *
- * 🔑 These gates derive from the registry the dispatcher actually builds, not
+ * These gates derive from the registry the dispatcher actually builds, not
  * from a second list of what we believe it contains. A table of category names
  * checked against another table of category names would just be two things to
  * decay.
@@ -428,7 +428,9 @@ describe("Previously ungated doc claims", () => {
       // A stale supported-versions table tells a reader on an old release
       // that they are covered. Derive the line from package.json.
       const minor = pkg.version.split(".").slice(0, 2).join(".");
-      const m = security.match(/\| \*\*(\d+\.\d+)\.x\*\* \| ✅ Active \|/);
+      // Matches the row's SHAPE, not a particular word for "supported": the
+      // invariant is that the bolded line names the current minor.
+      const m = security.match(/\| \*\*(\d+\.\d+)\.x\*\* \| Yes[^|]*\|/);
       expect(m, "SECURITY.md has no bolded active line in the expected shape").not.toBeNull();
       expect(m![1]).toBe(minor);
     });
@@ -445,7 +447,7 @@ describe("Previously ungated doc claims", () => {
   });
 
   it("no document links into a sibling repo checkout", () => {
-    // `../sr-mcp-gateway/docs/CONFIGURATION.md` resolved in a local clone and
+    // A relative link into a sibling repository resolved in a local clone and
     // 404'd for every reader of this public repo — and the target repo is
     // private, so there is no public URL to fix it to.
     const docs = [
@@ -459,7 +461,7 @@ describe("Previously ungated doc claims", () => {
     ] as Array<[string, string]>;
     expect(docs.length).toBeGreaterThan(4);
     // Positive control: the pattern must match the form that was there.
-    expect("see [x](../sr-mcp-gateway/docs/CONFIGURATION.md)").toMatch(/\]\(\.\.\/sr-[a-z-]+\//);
+    expect("see [x](../sr-sibling-repo/docs/CONFIGURATION.md)").toMatch(/\]\(\.\.\/sr-[a-z-]+\//);
     for (const [name, text] of docs) {
       expect(text.length, `${name} read as empty`).toBeGreaterThan(0);
       const hits = [...text.matchAll(/\]\(\.\.\/sr-[a-z-]+\/[^)]*\)/g)].map((m) => m[0]);
@@ -471,7 +473,7 @@ describe("Previously ungated doc claims", () => {
 /**
  * Two claims the test-count gate could not see.
  *
- * ⚠ The gate added with that block matched `/\b\d+ tests\b/`, and README's
+ * The gate added with that block matched `/\b\d+ tests\b/`, and README's
  * comparison table states ours as a bare figure in a `Tests / CI` row —
  * `| **Tests / CI** | 226 / yes | 0 / no | 27 / yes |`. No word "tests", so
  * the gate read clean over a number stale by 150. The lesson is the same one

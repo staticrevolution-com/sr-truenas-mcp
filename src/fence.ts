@@ -2,7 +2,7 @@
  * The dataset fence — an optional limit on which datasets this process may
  * touch at all.
  *
- * 🔑 WHY IT EXISTS. The gateway cannot do this. Its RBAC pattern matcher
+ * WHY IT EXISTS. The gateway cannot do this. Its RBAC pattern matcher
  * (`arg_patterns`) matches TOP-LEVEL string and integer arguments only and
  * refuses an object; this server is a dispatcher, so the dataset sits inside
  * `params` (`params.id`, `params.dataset_dst`). A grant can therefore fence
@@ -10,7 +10,7 @@
  * instance is the only place the dataset itself can be bounded, which is why
  * the fence is here rather than in the caller.
  *
- * ⚠ WITH NO FENCE CONFIGURED, NOTHING HERE RUNS. `fenceFromEnv` returns
+ * WITH NO FENCE CONFIGURED, NOTHING HERE RUNS. `fenceFromEnv` returns
  * `undefined` when `TRUENAS_DATASET_FENCE` is absent, the registry holds no
  * fence, and every path through `execute()` is byte-for-byte what it was. The
  * fence is for a SEPARATE backend instance registered beside the ordinary one,
@@ -36,7 +36,7 @@
 /**
  * The character set a dataset path component may use.
  *
- * ⚠ Deliberately narrower than "anything without a slash". `components()`
+ * Deliberately narrower than "anything without a slash". `components()`
  * previously accepted `@`, `#`, `%`, `,`, spaces and `*`, which meant
  * `dataset_delete` could be handed `<prefix>/x@snap` — a snapshot id reaching
  * a dataset action, through a check that was only ever looking for traversal.
@@ -44,7 +44,7 @@
  * none of them belongs in a dataset name at all.
  */
 const DATASET_COMPONENT = /^[A-Za-z0-9_][A-Za-z0-9._:-]*$/;
-// ⚠ A LEADING UNDERSCORE IS PERMITTED and a leading "-", "." or ":" is not.
+// A LEADING UNDERSCORE IS PERMITTED and a leading "-", "." or ":" is not.
 // An underscore-led component is ordinary in ZFS and is what a set-aside
 // parent is usually called; a leading "-" could be read as a flag by anything
 // downstream that builds a command line, and "." leads toward the traversal
@@ -101,7 +101,7 @@ export interface ActionRule {
   /**
    * Parameters this action may not be called WITHOUT, on a fenced backend.
    *
-   * ⚠ Distinct from the handler's own schema, which makes them optional
+   * Distinct from the handler's own schema, which makes them optional
    * because unfenced they are. See `snapshot_list` for the only case, and why
    * an optional filter is unsafe once the answer has to be bounded.
    */
@@ -110,7 +110,7 @@ export interface ActionRule {
    * A parameter carrying a SNAPSHOT NAME, to be held to the same pattern as
    * the snapshot half of an id.
    *
-   * ⚠ `snapshot_create`'s `name` was unchecked while the identical string
+   * `snapshot_create`'s `name` was unchecked while the identical string
    * arriving inside an id was validated strictly — so `a%z` was refused on the
    * way in and permitted on the way out, and the fence would have created the
    * very name shape it refuses to act on.
@@ -122,14 +122,14 @@ export interface ActionRule {
 /**
  * The allowed actions, per mode.
  *
- * ⚠ `confirm` and `reason` are permitted where the tier requires them —
+ * `confirm` and `reason` are permitted where the tier requires them —
  * without them a tier 1 action is unsatisfiable. `confirm_token` is permitted
  * only on the two actions that have a fingerprint hook, because those are the
  * ones whose warning text OFFERS a token; permitting it elsewhere would admit
  * a parameter no path can use, and refusing it on those two would refuse the
  * documented handshake.
  *
- * ⚠ Deliberately absent, and therefore refused: `defer` (`snapshot_delete`),
+ * Deliberately absent, and therefore refused: `defer` (`snapshot_delete`),
  * `suspend_vms` and `vmware_sync` (`snapshot_create`). None is needed by a
  * rehearsal, and each is a parameter whose behaviour nothing here bounds.
  */
@@ -159,7 +159,7 @@ export const ALLOWED: Record<FenceMode, Record<string, ActionRule>> = {
       target: { kind: "snapshot", param: "id" },
     },
     dataset_delete: {
-      // ⚠ `reason` is required: `dataset_delete` is tier 1, so without it the
+      // `reason` is required: `dataset_delete` is tier 1, so without it the
       // action is unsatisfiable — the gate asks for a reason and the fence
       // refuses the parameter that carries it. Caught by the test that walks
       // the handshake rather than by reading the table.
@@ -174,7 +174,7 @@ export const ALLOWED: Record<FenceMode, Record<string, ActionRule>> = {
     },
     snapshot_list: {
       params: ["dataset", "limit", "offset", "properties"],
-      // ⚠ `dataset` IS REQUIRED HERE, though the handler treats it as
+      // `dataset` IS REQUIRED HERE, though the handler treats it as
       // optional. Without it the handler sends `limit`/`offset` to the server
       // and the page that comes back is the first N snapshots OF THE WHOLE
       // BOX; the outbound filter then narrows that page to nothing and the
@@ -182,7 +182,7 @@ export const ALLOWED: Record<FenceMode, Record<string, ActionRule>> = {
       // reaper believing that leaves clones behind, and a clone holds its
       // origin snapshot against retention.
       //
-      // 🔑 Exactly the class of defect this handler's own comment records:
+      // Exactly the class of defect this handler's own comment records:
       // the dataset filter applied client-side while the page was selected
       // server-side, which "worked" only when the dataset happened to fall
       // inside the fetched page. Requiring the parameter pushes the filter to
@@ -224,7 +224,7 @@ export interface FenceRefusal {
 /**
  * Split a dataset path into components, or fail.
  *
- * 🔑 MATCHING IS BY COMPONENT, which is the whole reason this function exists
+ * MATCHING IS BY COMPONENT, which is the whole reason this function exists
  * rather than a `startsWith`. `pool/apps/_fenced-x` shares a string
  * prefix with `pool/apps/_fenced` and is a DIFFERENT dataset, one
  * level up from the fence and beside it; a string compare admits it.
@@ -263,7 +263,7 @@ export function strictlyUnder(path: string, prefix: string): boolean {
 /**
  * Split a snapshot id into `[dataset, snapshot]`, or fail.
  *
- * ⚠ STRICT ON PURPOSE, because one id can name more than one snapshot. ZFS
+ * STRICT ON PURPOSE, because one id can name more than one snapshot. ZFS
  * destroy syntax accepts a RANGE (`a%b`) and a COMMA LIST, so `tank/x@a%z`
  * can mean every snapshot from `a` to `z`. Whether this middleware passes
  * those through has NOT been established here, and the cost of being wrong is
@@ -292,7 +292,7 @@ export function splitSnapshotId(id: unknown): { dataset: string; snapshot: strin
  * Pure, so every boot-refusal case is a unit test rather than a subprocess.
  * Returns a `Fence`, or a message for the operator — the caller exits.
  *
- * ⚠ FAILS CLOSED, and the case that matters most is the HALF-configured one:
+ * FAILS CLOSED, and the case that matters most is the HALF-configured one:
  * a prefix set with the mode forgotten. That reads as "the fence is on" to
  * whoever set it, and without this check it would run with no fence at all —
  * which is the one outcome worse than refusing to start.
@@ -300,7 +300,7 @@ export function splitSnapshotId(id: unknown): { dataset: string; snapshot: strin
 export function parseFence(
   env: Record<string, string | undefined>,
 ): { fence?: Fence; error?: string } {
-  // ⚠ PRESENT-BUT-BLANK IS REFUSED, for all four, and it is not pedantry:
+  // PRESENT-BUT-BLANK IS REFUSED, for all four, and it is not pedantry:
   // `TRUENAS_DATASET_FENCE=""` is exactly what a failed variable substitution
   // leaves behind on the fenced registration, and `?.trim()` renders it
   // identical to "unset" — so the one registration that must be fenced would
@@ -414,7 +414,7 @@ export function parseFence(
       if (!components(source)) {
         return { error: `TRUENAS_DATASET_APPS source "${source}" is not a usable dataset path. Refusing to start.` };
       }
-      // ⚠ Duplicates are refused BOTH ways round. A duplicate app would make
+      // Duplicates are refused BOTH ways round. A duplicate app would make
       // one slot resolve to two sources, with last-wins deciding which — and a
       // duplicate source would let two apps clone the same production dataset,
       // which defeats the pairing the entry exists to express.
@@ -470,7 +470,7 @@ export function parseFence(
 /**
  * Read a fence from `process.env`, and describe it for stderr.
  *
- * ⚠ The operator's evidence that the fence took effect must not be the
+ * The operator's evidence that the fence took effect must not be the
  * absence of something, so an active fence announces itself exactly as
  * read-only mode does.
  */
@@ -517,7 +517,7 @@ function describeInside(fence: Fence): string {
  *
  * Returns a refusal, or `undefined` to let the call proceed.
  *
- * ⚠ It must run before `readState()`, because the fingerprint probes read
+ * It must run before `readState()`, because the fingerprint probes read
  * live state USING THE CALLER'S DATASET — so a dataset outside the fence must
  * not even be probed, let alone acted on.
  */
@@ -526,7 +526,7 @@ export function checkCall(
   action: string,
   params: Record<string, unknown>,
 ): FenceRefusal | undefined {
-  // ⚠ `Object.hasOwn`, not a bare lookup: `ALLOWED[mode]["constructor"]` and
+  // `Object.hasOwn`, not a bare lookup: `ALLOWED[mode]["constructor"]` and
   // `["toString"]` resolve to functions on Object's prototype, so a plain
   // truthiness test treats them as rules. It threw rather than admitting
   // anything — `rule.params` is undefined on a function — but a refusal that
@@ -681,7 +681,7 @@ export function checkCall(
           code: "fence_snapshot_id_invalid",
         };
       }
-      // ⚠ EQUALS, never starts-with, and this is the one place the source may
+      // EQUALS, never starts-with, and this is the one place the source may
       // legitimately sit outside the fence: a rehearsal clones FROM production.
       // `pool/apps/app-a-old@s` shares a string prefix with the paired source
       // and is a different dataset, so the comparison is over the whole
@@ -689,7 +689,7 @@ export function checkCall(
       if (split.dataset !== source) {
         return {
           error:
-            // ⚠ Phrased to avoid the literal `from "<expr>"`: the gate in
+            // Phrased to avoid the literal `from "<expr>"`: the gate in
             // `declared-dependencies.test.ts` scans source TEXT for import
             // forms, and a refusal message reading `from "${source}"` parses
             // as an import of an undeclared package. Fix the message, not the
@@ -750,14 +750,14 @@ function rowDataset(row: unknown, rows: "dataset" | "snapshot"): string | undefi
 /**
  * Filter a list action's result down to the fence.
  *
- * 🔑 THIS, NOT THE PARAMS CHECK, IS WHAT MAKES LISTS SAFE. `dataset_list`
+ * THIS, NOT THE PARAMS CHECK, IS WHAT MAKES LISTS SAFE. `dataset_list`
  * fetches `pool.dataset.query` unfiltered and narrows client-side; its `pool`
  * parameter is optional and names a pool, not a dataset. `snapshot_list`'s
  * server-side filter is an EQUALITY (`["dataset","=",x]`) and cannot express
  * "under the prefix". So both can return the whole box, and only an outbound
  * filter bounds them.
  *
- * ⚠ FAILS CLOSED ON A SHAPE IT DOES NOT RECOGNISE. If the payload is not a
+ * FAILS CLOSED ON A SHAPE IT DOES NOT RECOGNISE. If the payload is not a
  * JSON array of rows, or a row's dataset cannot be determined, the result is
  * refused rather than passed through: passing it through would hand over
  * exactly the inventory the fence exists to withhold, and it would do so on

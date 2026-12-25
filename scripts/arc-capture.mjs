@@ -4,13 +4,13 @@
  * starts filling, capture everything that would otherwise be gone by the time
  * anyone looks.
  *
- * ⚠ RUN IT BY HAND. It is not scheduled, it installs nothing, and it must not
+ * RUN IT BY HAND. It is not scheduled, it installs nothing, and it must not
  * be turned into a service, a timer or a cron job by this script or by anyone
  * reading it. It runs in the foreground, prints what it is doing, and stops on
  * Ctrl-C or after `--max-captures`. Deciding to run it unattended is an
  * operator's decision, not a tool's.
  *
- * ⚠ READ-ONLY BY CONSTRUCTION. Every middleware call goes through `read()`,
+ * READ-ONLY BY CONSTRUCTION. Every middleware call goes through `read()`,
  * which refuses any method not in `ALLOWED_METHODS`. That list holds five
  * query methods and nothing else, so the script cannot write to the NAS even
  * if it is edited carelessly — a new method has to be added to the allowlist
@@ -92,7 +92,7 @@ const REPO = resolve(HERE, "..");
 /**
  * The whole of this tool's authority over the NAS.
  *
- * ⚠ `audit.query` is on it because the middleware's own audit log is the only
+ * `audit.query` is on it because the middleware's own audit log is the only
  * record of what the middleware was asked to do during an event — and it is
  * the reason `AUDIT_FIELDS` below exists: an unrestricted `audit.query`
  * returns `AUTHENTICATION` rows carrying **API keys in plaintext**, so a
@@ -170,7 +170,7 @@ function log(...parts) {
 /**
  * Pull the last point out of a `reporting.get_data` series.
  *
- * ⚠ An empty `data` array is NOT zero and must not be returned as one. A
+ * An empty `data` array is NOT zero and must not be returned as one. A
  * reporting query whose identifier matched nothing comes back successfully
  * empty, and a watcher that read that as "the ARC is at 0 GiB" would arm on
  * every poll and capture nothing of interest. `null` here means unknown, and
@@ -305,7 +305,7 @@ async function main() {
         () => read("reporting.get_data", [[{ name: "interface" }], { unit: "HOUR", page: 1, aggregate: true }]),
       ],
       [
-        // ⚠ Every job row goes through the server's OWN `projectJob`, imported
+        // Every job row goes through the server's OWN `projectJob`, imported
         // rather than reimplemented. A raw `core.get_jobs` record carries
         // `arguments` (a `user.create` job's password, verbatim),
         // `credentials` (the authenticating credential record), and tracebacks
@@ -327,7 +327,7 @@ async function main() {
       [
         "audit",
         () =>
-          // ⚠ The keys are HYPHENATED (`query-filters` / `query-options`), not
+          // The keys are HYPHENATED (`query-filters` / `query-options`), not
           // underscored. The underscored form is accepted as far as schema
           // dispatch and then rejected with `[EINVAL] data.query_filters:
           // Extra inputs are not permitted`, which reads like a bad filter
@@ -362,7 +362,7 @@ async function main() {
         poll_seconds: opts.poll,
         fast_poll_seconds: opts.fastPoll,
       },
-      // ⚠ `TRUENAS_URL` is deliberately NOT recorded. A bundle is a file that
+      // `TRUENAS_URL` is deliberately NOT recorded. A bundle is a file that
       // gets attached to an issue or pasted into a thread, and the host it
       // came from is the operator's to disclose.
       truenas_version: info?.version ?? null,
