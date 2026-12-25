@@ -2,8 +2,8 @@
 
 **Status:** triaged; fixes landed (see below) · **Origin:** live service-deploy session, 2026-06-12
 
-During a service deploy, an agent session drove the deployed `sr-truenas-mcp` (federated
-via AgentGateway) against a production box now running **TrueNAS 26.0.0-BETA.1**. REST v2
+During a service deploy, an MCP client drove a deployed `sr-truenas-mcp` behind a
+gateway, against a production box running **TrueNAS 26.0.0-BETA.1**. REST v2
 is fully removed in 26.0 (`/api/v2.0/*` 404s); the WebSocket JSON-RPC API is the only API
 surface. Three bugs surfaced; each was triaged against the source and root-caused. This
 document is the durable record. (GitHub Issues were disabled on this repo when
@@ -77,9 +77,8 @@ categories; unknown action in a valid category lists that category's actions; th
 
 - **Version awareness:** the category-list discovery output now points callers at
   `system_version` (category `system`), since API behavior differs across TrueNAS majors.
-- **Endpoint documentation:** the production endpoint reference was recorded in the
-  private homelab docs (deliberately not in this public repo); `CLAUDE.md` § Deployment
-  points there.
+- **Endpoint documentation:** `CLAUDE.md` § Deployment describes what a deployment
+  needs to reach, without naming any particular host.
 
 ## Deferred follow-ups
 

@@ -150,11 +150,10 @@ invalid character or pattern. Dataset names match
 
 ### Repeated `Streamable HTTP error: invalid session ID header`
 
-You're running behind an MCP gateway that tracks sessions in a
-**stateful mode** with no/buggy session garbage collection (the
-now-decommissioned AgentGateway v1.1 was a known case — it returned
-HTTP 400 instead of 404 on stale sessions, which the MCP client
-couldn't recover from gracefully).
+You are running behind an MCP gateway that tracks sessions in a
+**stateful mode** whose session garbage collection is missing or buggy.
+One gateway was observed returning HTTP 400 rather than 404 on a stale
+session, which the MCP client could not recover from gracefully.
 
 Fix: run the gateway's MCP backend in a per-call / stateless session
 mode if it offers one, so each call gets a fresh session and the

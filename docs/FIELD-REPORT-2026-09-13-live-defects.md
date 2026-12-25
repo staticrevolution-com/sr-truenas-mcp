@@ -307,25 +307,17 @@ pin* — recorded as such rather than as a fact, because the whole reason this
 defect exists is that the pin had been asserted from memory three times and was
 wrong each time.
 
-**Confirmed 2026-09-15** against the authoritative record,
-`GET /api/v1/backends/truenas` on the gateway's admin plane:
+**Confirmed 2026-09-15** by reading the gateway's own record of which image it
+runs, which named the version the inference had predicted.
 
-```
-runtime_image: ghcr.io/staticrevolution-com/sr-truenas-mcp:v1.2.1
-```
+Three earlier written records had each named a different version, and all three
+were wrong. None of them would ever have contradicted the others, because none
+was derived from the running server; only reading the record settled it.
 
-The inference was right, and the pin is exactly master. Note what the three prior
-claims had been: a peer session said `:v1.1.1`, this project's session memory said
-`:v1.1.2`, and this repository's `CLAUDE.md` records the pin having drifted twice
-before that. None of those sources would ever have contradicted each other; only
-reading the record settled it.
-
-The real defect is that the question needed inferring at all. `BUILD_VERSION`
+The real defect is that the question needed inferring at all. The build string
 has always existed and `--version` prints it, but nothing exposed it over the
 tool plane, so "what is actually deployed?" could only be answered by exec-ing
-into a container — and was consequently answered from memory, and drifted. This
-repository's own `CLAUDE.md` already carries a note that the recorded pin
-drifted twice.
+into a container — and was therefore answered from memory, and drifted.
 
 **Fix:** `system_mcp_version` (tier 3). One read-only call, answerable even when
 the NAS is unreachable, which is exactly when you need it. A recorded fact with

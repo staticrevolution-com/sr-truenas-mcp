@@ -35,7 +35,7 @@ body:
         - Claude Code
         - Claude Desktop
         - VS Code MCP extension
-        - MCP gateway (sr-mcp-gateway / similar)
+        - Behind an MCP gateway
         - Other (describe in "Additional context")
     validations:
       required: true

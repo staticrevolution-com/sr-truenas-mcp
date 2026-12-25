@@ -6,10 +6,9 @@ Hardened MCP server for TrueNAS SCALE. Fork of `spranab/truenas-mcp`.
 
 Current state and intended next work live in [`plans/OPEN-PLAN.md`](./plans/OPEN-PLAN.md); later work with nothing started lives in [`plans/ROADMAP.md`](./plans/ROADMAP.md). Those two files are the source of truth for what is open — read them rather than inferring status from a plan document's own header, which is what it believed when it was written.
 
-Two historical plan documents preserve the development log, both complete:
-
-- [`plans/PLAN-v1.0.0.md`](./plans/PLAN-v1.0.0.md) — initial hardening journey (REST → WebSocket migration, safety tiers, response filtering, validation).
-- [`plans/PLAN-bulletproofing-v1.0.1-v1.1.0.md`](./plans/PLAN-bulletproofing-v1.0.1-v1.1.0.md) — reliability + spec-alignment phases (formerly `PLAN.md`). Phase A and B shipped; Phase C is deferred with its forcing-functions recorded.
+One historical plan document preserves the development log of the work that
+became 1.0.0: [`plans/PLAN-v1.0.0.md`](./plans/PLAN-v1.0.0.md) — the REST to
+WebSocket migration, safety tiers, response filtering and validation.
 
 One open evaluation (no scheduled work): [`docs/TOOL-SURFACE-EVALUATION.md`](./docs/TOOL-SURFACE-EVALUATION.md) — dispatcher-vs-flat-tools, raised while planning how this server is federated behind a gateway. It is a **dated** document: its counts are from 2026-05-18, and its central RBAC premise predates the gateway's argument constraints. Re-check before citing it.
 
@@ -200,7 +199,7 @@ Filter syntax: `[["field","op","value"]]`. Job polling: `core.get_jobs` with `[[
 
 **Production runs this server as a backend of an MCP gateway.** The "direct node" path below is a developer convenience for testing locally against a TrueNAS, not a production deployment.
 
-Production endpoint specifics (UI/API ports, websocket URL, API-key location) live in the private homelab docs, not in this public repo. Note that TrueNAS 26.0 removes REST v2 entirely (`/api/v2.0/*` 404s) — the WebSocket JSON-RPC API is the only API surface there.
+Note that TrueNAS 26.0 removes REST v2 entirely (`/api/v2.0/*` returns 404) — the WebSocket JSON-RPC API is the only API surface there.
 
 ### Behind a gateway — production
 
@@ -263,11 +262,3 @@ Update: publish a new tagged release (CI builds the binary tarball + GHCR image)
 - `snapshot_task_run` **works on TrueNAS 27.0** — verified against 27.0.0-RC.1 on 2026-10-27 (a periodic snapshot task was run on demand and produced its snapshot; the call returns `null` on success, which is normal for this middleware method). It **cannot** work on 26.0, where an upstream middleware bug makes every call fail; there the action returns a diagnosis rather than a bare `[EINVAL]`. See the 2026-09-13 field report.
 - Dependency advisories are **checked by CI, not asserted here** — `.github/workflows/ci.yml` runs `npm audit --omit=dev --audit-level=high` as a blocking job and reports the full tree as an advisory summary. A count in this file would be a recorded fact with nothing checking it; the job is the check. (This line previously claimed "0 vulnerabilities" and was, by 2026-09-25, wrong by 16 including 2 critical — see CHANGELOG 1.3.1.)
 
-
----
-
-## Portainer stack safety
-
-Docker stack lifecycle goes through Portainer's stack endpoints, never `dockerProxy`.
-This is an operator convention for the environment this server is deployed into, not a
-constraint of this codebase.

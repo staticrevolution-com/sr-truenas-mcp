@@ -311,11 +311,10 @@ version-support range this project cannot verify is not one it will claim.
 actually running; the TrueNAS major matters, because API behaviour differs
 across them.
 
-There is now one instrument that can widen this claim rather than argue it:
-`.github/workflows/integration-readonly.yml`, a **manually dispatched**
-read-only check that runs the server against a real TrueNAS on a self-hosted
-runner, exercises 18 tier-3 reads, and asserts that the destructive surface is
-absent. It is manual by design, logs no response bodies, and passes when no
+`.github/workflows/integration-readonly.yml` is how that range gets widened: a
+**manually dispatched** read-only check that runs the server against a real
+TrueNAS on a self-hosted runner, exercises 18 tier-3 reads, and asserts that the
+destructive surface is absent. It is manual by design, logs no response bodies, and passes when no
 credential is configured — so it is evidence an operator can gather on their
 own hardware, not a merge gate. Running it against a release this project has
 not touched is exactly what it would take to add that release above.
@@ -426,8 +425,8 @@ map cleanly:
   `cronjob_update`, `initshutdown_create`, `initshutdown_update`,
   because editing an existing script is arbitrary code execution by
   the same route as adding one. These cannot be made safe within an
-  MCP session and the only correct answer is "do this through TrueNAS
-  directly.""
+  MCP session, and the only correct answer is to do this through TrueNAS
+  directly.
 - **Tier 1 — confirm + reason.** 20 actions. `pool_export`,
   `disk_wipe`, `dataset_delete`, `snapshot_rollback`, `update_apply`,
   `bootenv_activate`, `system_config_download` (returns secret seed +
