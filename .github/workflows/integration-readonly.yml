@@ -1,19 +1,19 @@
 # Read-only integration check against a real TrueNAS.
 #
-# ⚠ MANUAL DISPATCH ONLY, and that is the design. This job needs a runner that
+# MANUAL DISPATCH ONLY, and that is the design. This job needs a runner that
 # can reach a TrueNAS on a private network and a credential for it, so it
 # cannot run on a pull request from a fork, must not run on a schedule nobody
 # is watching, and must never be a merge gate — a merge blocked because a NAS
 # was rebooting is a gate people route around.
 #
-# ⚠ It is read-only in two independent ways, and both are required:
+# It is read-only in two independent ways, and both are required:
 #   1. the server is started with TRUENAS_READ_ONLY=1, so tiers 0-2 are never
 #      registered — the job asserts that absence rather than assuming it;
 #   2. the API key is expected to belong to a READONLY_ADMIN account, so even
 #      a bug in this job cannot change anything.
 # The two fail in opposite directions. Either alone leaves half the hole open.
 #
-# ⚠ No response bodies are logged. This repository is public and so are these
+# No response bodies are logged. This repository is public and so are these
 # logs; a TrueNAS read returns dataset names, share paths, disk serials and
 # user names. The script prints action names, pass/fail and byte counts.
 name: Integration (read-only, real TrueNAS)
