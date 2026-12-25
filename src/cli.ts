@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { startStdio } from "./index.js";
+import { assertRulesCoherent, describeFence, fenceFromEnv } from "./fence.js";
 import { BUILD_VERSION } from "./version.js";
 import { TrueNASClient } from "./client.js";
 import { preflight, formatPreflightFailure } from "./preflight.js";
@@ -79,6 +80,28 @@ const readOnly =
   process.env.TRUENAS_READ_ONLY === "1" ||
   process.env.TRUENAS_READ_ONLY === "true";
 
+/**
+ * The dataset fence, from the environment.
+ *
+ * ⚠ RESOLVED AND REFUSED HERE, before the preflight and before any MCP
+ * capability is announced. A fence that is configured but unusable must stop
+ * the process rather than run unfenced: a backend registered as the fenced one
+ * and serving unfenced is indistinguishable from a working fence to everything
+ * downstream, including the gateway grant that trusts it.
+ *
+ * `assertRulesCoherent()` runs on every start, fenced or not, because it is an
+ * assertion about this file's own tables rather than about the operator's
+ * configuration — an action listed as allowed with no usable dataset rule is a
+ * defect that must not reach a deployment.
+ */
+assertRulesCoherent();
+const fenceResult = fenceFromEnv();
+if (fenceResult.error) {
+  console.error(`Dataset fence: ${fenceResult.error}`);
+  process.exit(1);
+}
+const fence = fenceResult.fence;
+
 // Security warnings
 if (!verifySsl) {
   console.error("Warning: TLS certificate verification is disabled (TRUENAS_VERIFY_SSL=false)");
@@ -95,6 +118,12 @@ if (readOnly) {
       "State-changing actions are dropped at startup and are not callable. " +
       "This does NOT restrict the TrueNAS API key itself — pair it with a READONLY_ADMIN key.",
   );
+}
+
+// Announced for the same reason read-only mode is: the operator's evidence
+// that the fence took effect must not be the absence of something.
+if (fence) {
+  console.error(describeFence(fence));
 }
 
 /**
@@ -146,6 +175,7 @@ async function main(): Promise<void> {
     keepaliveIntervalMs,
     readOnly,
     maxResponseBytes: maxResponseBytesFromEnv(),
+    fence,
   });
 }
 

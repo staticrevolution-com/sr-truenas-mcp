@@ -9,6 +9,7 @@ import {
   TRUENAS_TOOL_ANNOTATIONS_READ_ONLY,
 } from "./mcp-adapter.js";
 import { type Logger } from "./logger.js";
+import { type Fence } from "./fence.js";
 
 /**
  * Re-exported for tests and external consumers. Defined in `mcp-adapter.ts`
@@ -31,6 +32,11 @@ export interface ServerConfig {
   readOnly?: boolean;
   /** Ceiling on a single response's text in bytes; 0 disables. */
   maxResponseBytes?: number;
+  /**
+   * Limit this process to a set of datasets — see `src/fence.ts`. Absent on
+   * every ordinary deployment, and absent means no fence at all.
+   */
+  fence?: Fence;
 }
 
 export function createServer(config: ServerConfig): McpServer {
@@ -53,8 +59,22 @@ export function createServer(config: ServerConfig): McpServer {
     registry: buildRegistry(client, {
       readOnly: config.readOnly === true,
       maxResponseBytes: config.maxResponseBytes,
+      fence: config.fence,
     }),
-    registerResources: (server) => registerResources(server, client),
+    // ⚠ A FENCED BACKEND REGISTERS NO RESOURCES AT ALL.
+    //
+    // The 12 MCP resources bypass the registry entirely — they hold their own
+    // `client.call`s — so the fence in `execute()` does not touch them. One of
+    // them, `truenas://storage/datasets`, is an unfiltered `pool.dataset.query`
+    // over the whole box, and `storage/pools`, `sharing` and `apps` leak
+    // comparable topology. A fence that guarded only the tool path would still
+    // hand a fenced caller a complete production inventory.
+    //
+    // Withheld rather than filtered, deliberately: filtering twelve ad-hoc
+    // payload shapes is twelve chances to miss one, and the resources are of no
+    // use to the consumer this fence exists for. Prompts need no equivalent —
+    // this server registers none.
+    registerResources: config.fence ? undefined : (server) => registerResources(server, client),
   });
 }
 
