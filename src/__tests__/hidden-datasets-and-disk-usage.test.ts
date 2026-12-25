@@ -10,9 +10,9 @@ import { ACTION_TIERS, SafetyTier } from "../safety.js";
 import { measureDiskUsage, SPARSE_FILE_NOTE, LISTDIR_MAX_LIMIT } from "../disk-usage.js";
 
 /**
- * Gates for the 2026-09-24 findings, raised from an ep11 outage investigation
- * where the apps pool hit zero bytes. Evidence class is stated per block:
- * reproduced live against 26.0.0-BETA.1, or constructed here.
+ * Gates for the 2026-09-24 findings, raised while investigating a pool that
+ * had hit zero bytes. Evidence class is stated per block: reproduced live
+ * against 26.0.0-BETA.1, or constructed here.
  */
 
 function contentText(result: unknown): string {
@@ -267,7 +267,7 @@ describe("dataset_get keeps hidden datasets hidden, and ENOENT means absent", ()
     expect(getBody).not.toMatch(/zfs\.resource\.query/);
   });
 
-  it("⚠ CHARM CONTRACT: ENOENT propagates unchanged — it is an absence proof", async () => {
+  it("⚠ CALLER CONTRACT: ENOENT propagates unchanged — it is an absence proof", async () => {
     // This is not a defensive nicety. A caller verifying that
     // `pool.dataset.delete` actually destroyed something needs an absence
     // proof that does not depend on pool-space deltas, which are pure noise

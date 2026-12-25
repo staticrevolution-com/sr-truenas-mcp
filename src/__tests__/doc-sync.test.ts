@@ -461,7 +461,7 @@ describe("Previously ungated doc claims", () => {
     ] as Array<[string, string]>;
     expect(docs.length).toBeGreaterThan(4);
     // Positive control: the pattern must match the form that was there.
-    expect("see [x](../sr-mcp-gateway/docs/CONFIGURATION.md)").toMatch(/\]\(\.\.\/sr-[a-z-]+\//);
+    expect("see [x](../sr-sibling-repo/docs/CONFIGURATION.md)").toMatch(/\]\(\.\.\/sr-[a-z-]+\//);
     for (const [name, text] of docs) {
       expect(text.length, `${name} read as empty`).toBeGreaterThan(0);
       const hits = [...text.matchAll(/\]\(\.\.\/sr-[a-z-]+\/[^)]*\)/g)].map((m) => m[0]);

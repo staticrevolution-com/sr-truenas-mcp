@@ -40,7 +40,7 @@ const err = (result: unknown) => (result as { error?: string }).error ?? "";
 
 /** Live-recorded attachment records, 2026-12-02, TrueNAS 27.0. */
 const SMB_SHARE = { type: "SMB Share", service: "cifs", attachments: ["isos"] };
-const VM_ATTACHMENT = { type: "VM", service: null, attachments: ["charmworkspaces"] };
+const VM_ATTACHMENT = { type: "VM", service: null, attachments: ["devworkspaces"] };
 const SNAPSHOT_TASK = {
   type: "Snapshot Task",
   service: null,
@@ -107,7 +107,7 @@ describe("dataset_delete refuses a dataset something else depends on", () => {
     expect(out).toContain("isos");
     expect(out).toContain("service: cifs");
     expect(out).toContain("VM");
-    expect(out).toContain("charmworkspaces");
+    expect(out).toContain("devworkspaces");
     expect(out).toContain("Snapshot Task");
     expect(out).toContain("data-pool/apps/litellm/postgres");
     // The gate must prevent the call, not narrate it.
@@ -289,11 +289,11 @@ describe("snapshot_rollback refuses while the dataset is in use", () => {
       await buildRegistry(clientWith({ attachments: [VM_ATTACHMENT] }, calls)).execute(
         "storage",
         "snapshot_rollback",
-        { id: "data-pool/charm-workspaces@before-upgrade", ...CONFIRMED },
+        { id: "data-pool/dev-workspaces@before-upgrade", ...CONFIRMED },
       ),
     );
     expect(out).toContain("REFUSED");
-    expect(out).toContain("charmworkspaces");
+    expect(out).toContain("devworkspaces");
     // The distinct hazard of a rollback: the dataset is not removed, so the
     // dependant keeps running on top of a filesystem that moved backwards.
     expect(out).toContain("discards EVERY write");
@@ -306,7 +306,7 @@ describe("snapshot_rollback refuses while the dataset is in use", () => {
       await buildRegistry(clientWith({ attachments: [VM_ATTACHMENT] })).execute(
         "storage",
         "snapshot_rollback",
-        { id: "data-pool/charm-workspaces@old", recursive: true, ...CONFIRMED },
+        { id: "data-pool/dev-workspaces@old", recursive: true, ...CONFIRMED },
       ),
     );
     expect(out).toContain("cannot be recovered by");
