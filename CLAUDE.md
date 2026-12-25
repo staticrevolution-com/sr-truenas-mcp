@@ -51,6 +51,24 @@ npm run audit:counts   # print structural counts (filter, tiers, validation surf
 - ⚠ **Manual dispatch only, and never referenced by `ci.yml`** — a `pull_request` trigger would expose the credential to fork code, and a merge gate that fails because a NAS rebooted is a gate people route around. It PASSES when no credential is configured.
 - Error detection is on the top-level shape: `job_list` legitimately returns an `error` field per job, and a substring check reported a healthy read as a failure.
 
+### Source-text gates — fix the comment, not the gate
+
+Several tests assert against the literal **text** of source files rather than
+against behaviour: 11 assertions across `elicitation-approval`,
+`state-bound-confirmation`, `ci-claims`, `version-support-claims` and
+`read-only-mode`, plus the import scan in `declared-dependencies`. They are a
+class, not a quirk, and two consequences follow:
+
+- **Mentioning an identifier in a COMMENT can trip one.** A comment naming
+  `driftShouldRefuse()` broke the gate asserting that it appears exactly once
+  in `registry.ts` — the invariant being that the drift flip is acted on in a
+  single place. A refusal message reading ``from "${source}"`` broke the
+  dependency scan by parsing as an import.
+- **When one fires, fix the comment, not the gate.** Both cases above were the
+  gate working: it cannot tell a prose mention from a real one, and the real
+  one is what it exists to catch. Relaxing it to accommodate a comment removes
+  the check for the thing it was built for, silently and permanently.
+
 ### Standalone Binary
 
 `npm run build:binary` produces a self-contained Linux x64 ELF binary at `dist/sr-truenas-mcp` (~78MB). Embeds Node.js 26 runtime via esbuild bundling + @yao-pkg/pkg. Used as the stdio backend for an MCP gateway (the `sr-mcp-gateway` process-strategy backend) — see Deployment.
@@ -73,6 +91,7 @@ Single MCP tool (`truenas`) with hierarchical discovery: 278 active actions acro
 - For `dataset_delete`, `pool_export`, `snapshot_rollback` and `disk_wipe`, the warning also prints the live state and a `confirm_token` bound to it (dataset `creation`, disk `serial`, pool `guid`, newest snapshot `createtxg`, dependants). Presenting the token on the confirming call re-reads the state and annotates the result if it moved. ⚠ Warn-only: drift does NOT refuse — `FAIL_CLOSED_ON_DRIFT` in `src/confirmation.ts` is the single flip, read in exactly one place
 - A refusal that never reaches a handler — read-only withheld, unknown category, unknown action, wrong category, failed validation — returns `isError: true` with `structuredContent` `{code, action}` (`ActionRefusal` in `src/registry.ts`, promoted in `mcp-adapter.ts`). ⚠ The promotion keys on the **code**, never on an `error` key: `job_list` returns an `error` field per job. The line for the whole family is *does re-calling as instructed yield the data* — the confirm handshake and REASON REQUIRED say yes, so they stay successes
 - A declined elicitation and the `detail`+execute refusal are error results too — `approval_declined`, `approval_declined_remembered` (with `age_ms`), `detail_with_execution_intent`. ⚠ The drift refusal is deliberately uncoded while `FAIL_CLOSED_ON_DRIFT` is false and the branch unreachable; a test gates the constant so the flip names the work
+- An optional **dataset fence** (`TRUENAS_DATASET_FENCE`, `src/fence.ts`) limits a process to a set of datasets, for a separately-registered narrow backend. Off unless set, and unset changes nothing. Default-deny in three dimensions — allowed ACTIONS, allowed PARAMETERS per action, and five flags refused everywhere (`recursive`, `recursive_clones`, `force`, `acknowledge_consumers`, `acknowledge_snapshot_destruction`) — so an action or parameter added later is refused without an edit here. The gate is the FIRST statement of `execute()`, ahead of `readState()`, because the fingerprint probes read live state using the caller's dataset. Matching is by path component, so `_rehearsal-x` is not inside `_rehearsal` and the prefix itself is not inside itself. ⚠ Lists are bounded on the RESULT, not the query: both list filters are optional and absent means everything, and an unattributable payload is withheld. ⚠ A fenced process registers **no MCP resources** — they hold their own client calls, bypass the registry, and one of them lists every dataset on the box. Fails closed at boot, including when fence data is set with the mode unset
 - Fail-closed: unclassified actions rejected at registration
 - Runtime Zod validation wraps every handler
 - Response filtering (layered matcher: 57 exact keys + 9 suffix patterns + 15-entry NEVER_REDACT allowlist; see `src/filters.ts`) on all returns
@@ -91,6 +110,7 @@ Single MCP tool (`truenas`) with hierarchical discovery: 278 active actions acro
 | `src/safety.ts` | Tier classification map (pure data, every action -> tier) |
 | `src/validation.ts` | Path validation (`/mnt/` prefix, no traversal) + dataset-name validation (`validateDatasetName`) |
 | `src/approval.ts` | Human approval shape (`Approver`), the 2-minute elicitation timeout, and the decline-vs-unavailable distinction. SDK-free; the elicitation implementation lives in `mcp-adapter.ts` |
+| `src/fence.ts` | The optional dataset fence — modes, the per-action allowed action/parameter tables, component matching, and the fail-closed boot parse. ⚠ Default-deny by construction: an action or parameter added elsewhere is refused until listed here |
 | `src/confirmation.ts` | State-bound approval tokens — issue/verify/describe drift. ⚠ WARN-ONLY: drift annotates, it does not refuse. `FAIL_CLOSED_ON_DRIFT` is the one-constant flip |
 | `src/fingerprints.ts` | Which live facts an approval binds to, per action (4 hooks). ⚠ `FINGERPRINTED_ACTIONS` is asserted against the switch that decides, not trusted |
 | `src/consumers.ts` | Live in-use probes — what depends on a dataset/pool/disk, asked of the middleware's own registry. Drives the refusals in `dataset_delete`, `pool_export`, `snapshot_rollback`, `disk_wipe`. ⚠ Fails CLOSED: a probe that errors counts as in use |

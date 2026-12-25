@@ -220,7 +220,8 @@ Three required environment variables:
 | `TRUENAS_VERIFY_SSL` | `false` | Set `false` for self-signed certs (most home installs); leave unset/true for properly issued certs |
 
 Optional: `TRUENAS_READ_ONLY`, `TRUENAS_LOG_LEVEL`,
-`TRUENAS_KEEPALIVE_INTERVAL_MS`, `TRUENAS_SKIP_PREFLIGHT`. Full reference
+`TRUENAS_KEEPALIVE_INTERVAL_MS`, `TRUENAS_SKIP_PREFLIGHT`,
+`TRUENAS_DATASET_FENCE`. Full reference
 at [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
 
 ### Read-only mode
@@ -237,6 +238,53 @@ caller, and it cannot be turned off from the other side.
 deployment that genuinely cannot write, pair it with a TrueNAS API key owned
 by a `READONLY_ADMIN` account — details in
 [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md#truenas_read_only----read-only).
+
+### Dataset fence
+
+`TRUENAS_DATASET_FENCE` limits a process to a set of datasets, so a narrowly
+scoped instance can be handed to an automated caller. **It is off unless set,
+and when it is unset nothing about this server changes.** It is meant for a
+second instance registered beside an ordinary one, not for the ordinary one.
+
+Two modes:
+
+| | |
+|---|---|
+| `prefix` | `TRUENAS_DATASET_PREFIX=pool/apps/_rehearsal` plus `TRUENAS_DATASET_APPS=sonarr=pool/apps/sonarr,...`, each app paired with the one dataset it may be cloned from. For throwaway clones |
+| `exact` | `TRUENAS_DATASET_ALLOWLIST=pool/apps/sonarr,...`. Permits `snapshot_rollback` and nothing else |
+
+What it does, in prefix mode:
+
+- **Actions are allow-listed** — seven of them, reads included. Everything else
+  is refused, so an action added to this server later is refused by default.
+- **Parameters are allow-listed per action**, not merely screened for known
+  flags. A clone or create call can carry dataset properties, and a
+  `mountpoint` among them would place the copy over a production path — which
+  no dataset check would catch, because the dataset named is legitimate.
+- **`recursive`, `recursive_clones`, `force`, `acknowledge_consumers` and
+  `acknowledge_snapshot_destruction` are refused on every action**, whatever
+  their value. Each widens a destroy past the dataset named, or overrides a
+  refusal this server raised deliberately.
+- **A clone's destination must be exactly `<prefix>/<app>`**; its source must
+  **equal** that app's paired dataset — the one place a fenced call may read
+  from outside the fence. Every other action must target something strictly
+  under the prefix.
+- **Lists return nothing from outside**, enforced on the result rather than on
+  the query, because both list filters are optional and absent means
+  everything. A list whose rows cannot be attributed to a dataset is withheld
+  rather than returned.
+- **Snapshot ids must name exactly one snapshot** — one `@`, and a strict
+  character set. ZFS accepts ranges (`a%b`) and comma lists, either of which
+  lets one id name several snapshots.
+- **A fenced process registers no MCP resources.** They hold their own
+  middleware calls and so are not reached by the fence; one of them lists
+  every dataset on the box.
+- **It fails closed at boot.** A mode set without its data, an empty or
+  malformed list, a duplicate app or source, a pool-root prefix, or fence data
+  present with the mode *unset*, all refuse to start rather than run unfenced.
+
+⚠ As with read-only mode, it constrains this server and not the API key it
+holds.
 
 ### Tested versions
 
@@ -478,7 +526,7 @@ Short version (full detail in [`COMPARISON.md`](COMPARISON.md)):
 | **ZFS dataset ops** | Full CRUD + snapshots | Full CRUD + snapshots | `create_dataset` and `query_datasets` only |
 | **Safety model** | 4-tier, centralized | Per-handler `confirm` | Dry-run preview |
 | **Response filtering** | Centralized 3-layer | None | Per-handler hand-crafted masking |
-| **Tests / CI** | Vitest, **43 test files** / yes | 0 / no | 27 / yes |
+| **Tests / CI** | Vitest, **44 test files** / yes | 0 / no | 27 / yes |
 | **License** | PolyForm-NC 1.0.0 | MIT | GPL-3.0 |
 | **Status** | v1.8.0 | Single-shot publication (2 commits) | "Research Preview" |
 
@@ -612,7 +660,7 @@ architectural patterns that satisfy those requirements (the four-tier
 classification, registry-layer enforcement, post-call layered response
 filter) were developed collaboratively with AI tooling (Claude Code).
 Code was reviewed at the architectural and behavioral level rather
-than line-by-line; the test suite (**43 test files**), the
+than line-by-line; the test suite (**44 test files**), the
 fail-closed registration gate, and the doc-sync CI gate exist partly
 to compensate for that review model. Architectural and behavioral
 correctness has been verified; mechanical line-level review of every

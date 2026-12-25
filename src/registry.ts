@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 import { ACTION_TIERS, SafetyTier, BLOCKED_ACTIONS, getActionTier } from "./safety.js";
+import { checkCall as fenceCheckCall, filterResult as fenceFilterResult, type Fence } from "./fence.js";
 import {
   capResponseText,
   DEFAULT_MAX_RESPONSE_BYTES,
@@ -228,6 +229,12 @@ export interface ToolRegistryOptions {
    * Defaults to `DEFAULT_MAX_RESPONSE_BYTES`.
    */
   maxResponseBytes?: number;
+  /**
+   * Limit this process to a set of datasets. Absent means NO fence, and every
+   * path through `execute` behaves exactly as it did before the fence existed
+   * — see `src/fence.ts`. Only ever set on a separately-registered backend.
+   */
+  fence?: Fence;
 }
 
 /**
@@ -333,6 +340,9 @@ export class ToolRegistry {
   /** See `ToolRegistryOptions.maxResponseBytes`. */
   readonly maxResponseBytes: number;
 
+  /** See `ToolRegistryOptions.fence`. Absent on every ordinary deployment. */
+  readonly fence?: Fence;
+
   constructor(options: ToolRegistryOptions = {}) {
     this.maxResponseBytes =
       options.maxResponseBytes === undefined
@@ -341,6 +351,7 @@ export class ToolRegistry {
     this.readOnly = options.readOnly === true;
     this.stateBinder = options.stateBinder;
     this.approver = options.approver;
+    this.fence = options.fence;
   }
 
   /**
@@ -636,11 +647,52 @@ export class ToolRegistry {
   }
 
   /** Execute an action with safety tier enforcement and parameter validation */
+  /**
+   * Narrow a list action's rows to the fence, if there is one.
+   *
+   * 🔑 Separate from `checkCall` because the params check CANNOT bound a list:
+   * `dataset_list`'s filter is a pool name applied client-side over an
+   * unfiltered `pool.dataset.query`, and `snapshot_list`'s server filter is an
+   * equality that cannot express "under the prefix". Both are optional, and
+   * absent means everything. This is the half that makes "lists return nothing
+   * from outside" true.
+   *
+   * ⚠ Runs BEFORE `filterToolResult`, so the rows dropped here are never
+   * measured against the response cap and never scrubbed — there is no point
+   * spending either on rows that are not going to be returned, and a fenced
+   * list that over-ran the cap because of rows it was about to discard would
+   * be withheld for the wrong reason.
+   */
+  private applyFence(action: string, result: unknown): unknown {
+    if (!this.fence) return result;
+    return fenceFilterResult(this.fence, action, result);
+  }
+
   async execute(
     category: string,
     action: string,
     params: Record<string, unknown>
   ): Promise<unknown> {
+    // ── THE DATASET FENCE ──────────────────────────────────────────────────
+    //
+    // ⚠ FIRST, before everything: before the read-only check, before the
+    // decline lookup, before the tier gates, and — the load-bearing one —
+    // before `readState()`. The fingerprint probes read LIVE STATE USING THE
+    // CALLER'S DATASET, so a dataset outside the fence must not even be
+    // probed, never mind acted on. A gate placed after any of those would
+    // leak the existence and shape of production datasets through a refusal.
+    //
+    // ⚠ It is also placed above the unknown-action and wrong-category paths
+    // on purpose. Those replies ENUMERATE the registered actions of a
+    // category, which on a fenced backend would describe a surface the caller
+    // cannot reach; the fence refuses first and names only what it permits.
+    //
+    // With no fence configured this is one undefined check and nothing else.
+    if (this.fence) {
+      const refusal = fenceCheckCall(this.fence, action, params);
+      if (refusal) return refusal;
+    }
+
     const tool = this.tools.get(action);
 
     // Checked BEFORE the unknown-action path. A withheld action is not an
@@ -948,14 +1000,14 @@ export class ToolRegistry {
           code: "validation_failed",
         };
       }
-      const handlerResult = await tool.handler(result.data as Record<string, unknown>);
+      const handlerResult = this.applyFence(action, await tool.handler(result.data as Record<string, unknown>));
       return annotate(filterToolResult(handlerResult, action, this.maxResponseBytes), [
         ...elicitedNote,
         ...verdictNote,
       ]);
     }
 
-    const handlerResult = await tool.handler(handlerParams);
+    const handlerResult = this.applyFence(action, await tool.handler(handlerParams));
     return annotate(filterToolResult(handlerResult, action, this.maxResponseBytes), [
       ...elicitedNote,
       ...verdictNote,

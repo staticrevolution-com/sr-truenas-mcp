@@ -226,8 +226,13 @@ export interface McpServerInit {
    * Callback that registers MCP Resources on the server. Decoupled so this
    * adapter doesn't need to know about `TrueNASClient` or any project-side
    * resource shape.
+   *
+   * ⚠ OPTIONAL, and omitting it registers NO resources — which is what a
+   * dataset-fenced backend does. The resources hold their own client calls and
+   * so are not reached by the fence in `execute()`; one of them lists every
+   * dataset on the box. See the comment at the call site in `index.ts`.
    */
-  registerResources: (server: McpServer) => void;
+  registerResources?: (server: McpServer) => void;
 }
 
 /** Arguments the single `truenas` tool accepts, as the schema above declares them. */
@@ -444,7 +449,7 @@ export function createMcpServer(init: McpServerInit): McpServer {
     async (args) => dispatch(init.registry, args as TrueNASToolArgs),
   );
 
-  init.registerResources(server);
+  init.registerResources?.(server);
 
   return server;
 }
