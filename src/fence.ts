@@ -17,7 +17,7 @@
  * not a change to the ordinary one.
  *
  * Two modes, one implementation:
- *   - `prefix`: fenceds. Clones live under `<prefix>/<app>`.
+ *   - `prefix`: rehearsals. A throwaway clone lives at `<prefix>/<app>`.
  *   - `exact`:  production restores. Rollback of a named list, nothing else.
  *
  * The whole design is DEFAULT-DENY, in three independent dimensions, so that
@@ -131,11 +131,11 @@ export interface ActionRule {
  *
  * ⚠ Deliberately absent, and therefore refused: `defer` (`snapshot_delete`),
  * `suspend_vms` and `vmware_sync` (`snapshot_create`). None is needed by a
- * fenced, and each is a parameter whose behaviour nothing here bounds.
+ * rehearsal, and each is a parameter whose behaviour nothing here bounds.
  */
 export const ALLOWED: Record<FenceMode, Record<string, ActionRule>> = {
   prefix: {
-    // Clone a production snapshot into the app's one fenced slot.
+    // Clone a production snapshot into the app's one rehearsal slot.
     snapshot_clone: {
       params: ["id", "dataset_dst"],
       target: { kind: "clone" },
@@ -254,8 +254,8 @@ export function strictlyUnder(path: string, prefix: string): boolean {
   const base = components(prefix);
   if (!p || !base) return false;
   // Strictly: the prefix itself and its parents are outside the fence. A
-  // fenced writes to `<prefix>/<app>`, never to `<prefix>`, and a delete of
-  // the prefix would take every app's slot at once.
+  // rehearsal writes to `<prefix>/<app>`, never to `<prefix>` itself, and a
+  // delete of the prefix would take every app's slot at once.
   if (p.length <= base.length) return false;
   return base.every((c, i) => p[i] === c);
 }
@@ -682,9 +682,9 @@ export function checkCall(
         };
       }
       // ⚠ EQUALS, never starts-with, and this is the one place the source may
-      // legitimately sit outside the fence: a throwaway clones FROM production.
-      // `pool/apps/app-a-old@s` shares a string prefix with the paired
-      // source and is a different dataset, so the comparison is on the whole
+      // legitimately sit outside the fence: a rehearsal clones FROM production.
+      // `pool/apps/app-a-old@s` shares a string prefix with the paired source
+      // and is a different dataset, so the comparison is over the whole
       // component list.
       if (split.dataset !== source) {
         return {
@@ -698,8 +698,8 @@ export function checkCall(
             `REFUSED: a clone into "${fence.prefix}/${app}" may only be taken out of the dataset ` +
             `"${source}", and ` +
             `this snapshot belongs to "${split.dataset}". The source is the one dataset a fenced ` +
-            `clone may read from outside the fence, so it must match exactly — each app is paired ` +
-            `with exactly one production dataset.`,
+            `clone may read from outside the fence, so it must match exactly: each app is paired with ` +
+            `exactly one source dataset.`,
           code: "fence_dataset_outside",
         };
       }

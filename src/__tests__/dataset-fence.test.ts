@@ -104,7 +104,7 @@ describe("the allowed-action list is default-deny", () => {
   });
 
   /**
-   * 🔑 THE COVERS-ACTIONS-ADDED-LATER TEST, asked for by review.
+   * 🔑 THE COVERS-ACTIONS-ADDED-LATER TEST.
    *
    * Walks every action the real registry registers and asserts a refusal for
    * each one the fence does not allow — so an action added to this server in a
@@ -164,7 +164,7 @@ describe("the five flags are refused outright", () => {
     const r = await call(reg, "snapshot_rollback", {
       id: `${PREFIX}/app-a@pre`,
       confirm: true,
-      reason: "fenced",
+      reason: "rehearsal",
       [flag]: true,
     });
 
@@ -242,7 +242,7 @@ describe("parameters are allow-listed per action", () => {
     const r = await call(reg, "snapshot_rollback", {
       id: `${PREFIX}/app-a@pre`,
       confirm: true,
-      reason: "fenced",
+      reason: "rehearsal",
     });
     expect(r.isError).toBeUndefined();
     expect(ran).toEqual(["snapshot_rollback"]);
@@ -748,19 +748,19 @@ describe("matching is by path component", () => {
   });
 });
 
-// ── The two-call handshake, for an automated caller ────────────────────────────────────────
+// ── The two-call handshake, across a process boundary ───────────────────────
 
 describe("the tier 1 handshake survives a fresh process per call", () => {
   /**
-   * 🔑 ASKED FOR BY review, and the answer is that it works — because the
-   * handshake carries NO server-side state. `confirm` and `reason` are
+   * 🔑 The handshake works on a fenced backend, because it carries NO
+   * server-side state. `confirm` and `reason` are
    * ordinary parameters, so a backend that starts a fresh process per client
    * session loses nothing between the warning call and the executing one.
    *
    * ⚠ The thing that WOULD NOT survive is a `confirm_token`: the signing key
    * is random per process and never persisted, deliberately. A token is a
    * correctness aid, not an authorisation control, and omitting it is always
-   * permitted — so an automated caller sends `id`, `confirm` and `reason` and nothing else.
+   * permitted, so a caller sends `id`, `confirm` and `reason` and nothing else.
    */
   it("warns without confirm, and executes on a second call carrying confirm and reason alone", async () => {
     const warnReg = setup(prefixFence());
@@ -774,7 +774,7 @@ describe("the tier 1 handshake survives a fresh process per call", () => {
     const second = await call(execReg.reg, "snapshot_rollback", {
       id: `${PREFIX}/app-a@pre`,
       confirm: true,
-      reason: "fenced",
+      reason: "rehearsal",
     });
     expect(second.isError).toBeUndefined();
     expect(execReg.ran).toEqual(["snapshot_rollback"]);
@@ -785,7 +785,7 @@ describe("the tier 1 handshake survives a fresh process per call", () => {
 
 describe("a fenced backend registers no MCP resources", () => {
   /**
-   * ⚠ THE HOLE §12 DID NOT NAME. The 12 resources hold their own
+   * ⚠ THE HOLE THE FENCE'S OWN RULES MISSED. The 12 resources hold their own
    * `client.call`s and so are never reached by the gate in `execute()` —
    * `truenas://storage/datasets` is an unfiltered `pool.dataset.query` over
    * the whole box, and `storage/pools`, `sharing` and `apps` leak comparable

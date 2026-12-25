@@ -192,7 +192,7 @@ worth keeping.
 
 - **Real disk serials and a production pool guid were removed from this
   repository** (#93, #94). This repo is public. Two real serials reached
-  `master` in #92, and a serial plus `pool`'s guid were present in test
+  `master` in #92, and a serial plus `data-pool`'s guid were present in test
   fixtures; all are replaced with obviously synthetic values and a test now
   fails on any `Serial:` value in the tracked tree that does not start with
   `FAKE`, in both the composite and lowercase-property forms, with a hashed
@@ -1039,10 +1039,10 @@ Evidence is stated per item, because these were not equally well-founded:
 
   1. Hidden-by-default is the operator's stated preference — internal datasets
      should not appear in ordinary enumeration.
-  2. **ENOENT from `dataset_get` is a cross-repo contract.** sr-the automated caller's
+  2. **ENOENT from `dataset_get` is a cross-repo contract.** sr-charm's
      dataset-conversion plan uses it as one of *three* independent absence
      proofs when verifying `pool.dataset.delete`, specifically below ~1 GB where
-     pool-space deltas are noise. Softening it would make an automated caller report a
+     pool-space deltas are noise. Softening it would make charm report a
      destroyed dataset as still present, and an operator would conclude a
      destroy had failed. The new `dataset_zfs_query` removes that coupling
      entirely rather than documenting around it.

@@ -266,8 +266,9 @@ What it does, in prefix mode:
   their value. Each widens a destroy past the dataset named, or overrides a
   refusal this server raised deliberately.
 - **A clone's destination must be exactly `<prefix>/<app>`**; its source must
-  **equal** that app's paired dataset — the one place a fenced call may read
-  from outside the fence. Every other action must target something strictly
+  **equal** that app's paired dataset. That is the one place a fenced call may
+  read from outside the fence: a rehearsal necessarily clones from the data it
+  is rehearsing against. Every other action must target something strictly
   under the prefix.
 - **Lists return nothing from outside**, enforced on the result rather than on
   the query, because both list filters are optional and absent means
