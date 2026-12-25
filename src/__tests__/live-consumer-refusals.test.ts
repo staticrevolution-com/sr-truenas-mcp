@@ -13,14 +13,14 @@ import {
 /**
  * Live in-use refusals.
  *
- * ⚠ **Response shapes here are recorded, not invented.** Every stub payload
+ * **Response shapes here are recorded, not invented.** Every stub payload
  * below is the shape `core.get_methods` publishes on TrueNAS 27.0 for the
  * method being stubbed, cross-checked against live responses from one system
  * on 2026-12-02 — including the real oddity that an attachment's `service` is
  * `null` for a VM and `"cifs"` for an SMB share, and that asking about a
  * PARENT dataset reports a CHILD's periodic task.
  *
- * ⚠ **What these tests cannot do.** They cannot show that the middleware
+ * **What these tests cannot do.** They cannot show that the middleware
  * reports a given consumer type; that is a property of TrueNAS, measured
  * separately and cited in `src/consumers.ts`. They show that whatever it
  * reports reaches a refusal, that an unanswered probe refuses too, and that
@@ -164,7 +164,7 @@ describe("dataset_delete refuses a dataset something else depends on", () => {
       await buildRegistry(
         clientWith({
           processes: [
-            // ⚠ The fixture's secret is kept SHORT on purpose. A realistic one
+            // The fixture's secret is kept SHORT on purpose. A realistic one
             // trips this machine's pre-commit secret scanner, which is correct
             // of it — and the answer to a gate firing on a fixture is a
             // smaller fixture, not an allowlist pragma that teaches the
@@ -177,7 +177,7 @@ describe("dataset_delete refuses a dataset something else depends on", () => {
     expect(out).toContain("REFUSED");
     expect(out).toContain("pid 4711");
     expect(out).toContain("smbd");
-    // ⚠ The whole reason cmdline is dropped: it is free text that can carry a
+    // The whole reason cmdline is dropped: it is free text that can carry a
     // credential, and this server's filter matches field NAMES, so it cannot
     // redact a secret inside a string. Naming the process is enough.
     expect(out).not.toContain("pw-fixture");
@@ -185,7 +185,7 @@ describe("dataset_delete refuses a dataset something else depends on", () => {
   });
 
   it("refuses on an iSCSI extent backed by the zvol, found by the second probe", async () => {
-    // ⚠ Scope: this probe's NECESSITY is unverified — the measured system has
+    // Scope: this probe's NECESSITY is unverified — the measured system has
     // no extents, so whether pool.dataset.attachments would have reported one
     // is unknown. Its mechanism is what is gated here.
     const out = text(
@@ -447,7 +447,7 @@ describe("the module keeps no list of consumer kinds", () => {
 
 describe("an absent target is not an unanswered question", () => {
   /**
-   * ⚠ Found by running the probes against the live system, not by reasoning:
+   * Found by running the probes against the live system, not by reasoning:
    * `pool.dataset.attachments` on `data-pool/.system` returns
    * `[ENOENT] None: PoolDataset data-pool/.system does not exist (code 2)`,
    * and the fail-closed path turned that into an in-use refusal. So every

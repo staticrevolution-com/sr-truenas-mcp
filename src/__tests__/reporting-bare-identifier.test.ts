@@ -18,7 +18,7 @@ import {
  * used to promise. The middleware wants the composite string
  * `reporting_graphs` publishes and answers a bare one with an empty list.
  *
- * ⚠ THE COST CONTROL IS THE POINT OF MOST OF THESE TESTS. Resolution costs
+ * THE COST CONTROL IS THE POINT OF MOST OF THESE TESTS. Resolution costs
  * one extra middleware call — `reporting.netdata_graphs`, measured at ~230ms
  * warm (201/235/264 over three runs, 636ms cold) and 6,030 bytes on
  * 2026-12-12. That is only acceptable because it is paid exclusively by a
@@ -260,7 +260,7 @@ describe("#82(2) — the ambiguity refusal text", () => {
 // ═══════════════════════════════════════════════════════════════════
 
 /**
- * ⚠ This repo and its Actions logs are PUBLIC, and these refusals quote disk
+ * This repo and its Actions logs are PUBLIC, and these refusals quote disk
  * identifiers that carry model and SERIAL numbers.
  *
  * That is correct for an MCP caller — the composite string is what they must

@@ -23,7 +23,7 @@ import { ACTION_TIERS, SafetyTier } from "../safety.js";
  *   - and if the delete succeeds while the create fails, the result is silent
  *     loss of all future snapshots for that tree.
  *
- * 🔑 An absent update action does not just inconvenience a caller: it pushes a
+ * An absent update action does not just inconvenience a caller: it pushes a
  * low-risk edit onto a high-risk path.
  */
 

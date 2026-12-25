@@ -22,7 +22,7 @@ import {
  */
 
 /**
- * ⚠ The default return value is a REAL one-row memory payload, not `[]`.
+ * The default return value is a REAL one-row memory payload, not `[]`.
  *
  * It used to be `[]`, and ten tests here relied on that while asserting only
  * the outgoing query. As of #82 the handler rejects a requested graph that

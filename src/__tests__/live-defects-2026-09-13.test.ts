@@ -200,7 +200,7 @@ describe("#3 validateHomeDirectory accepts the product's own default", () => {
 // does `task["enabled"]` against a pydantic model. Fixed upstream in
 // b237df99 (NAS-140147, 27.0.0-BETA.1). Not fixable in this server.
 //
-// ✅ RESOLVED BY UPGRADE, confirmed on 27.0.0-RC.1 (2026-10-27): the action
+// RESOLVED BY UPGRADE, confirmed on 27.0.0-RC.1 (2026-10-27): the action
 // works there and returns null. The fallback below is still correct and is
 // kept — it fires only on the "not subscriptable" signature, so it is inert
 // on a fixed release and still useful to anyone on 26.0. What the upgrade

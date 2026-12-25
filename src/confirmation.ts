@@ -1,7 +1,7 @@
 /**
  * State-bound confirmation: bind an approval to the state it was given against.
  *
- * 🔑 **The hole this closes.** The confirm gate is a bare boolean. A warning is
+ * **The hole this closes.** The confirm gate is a bare boolean. A warning is
  * issued describing a specific dataset, with a specific snapshot count and a
  * specific set of dependants; a human (or an agent relaying to one) approves
  * *that*; and the second call arrives carrying `confirm: true` — a value that
@@ -17,14 +17,14 @@
  * compared. On a mismatch the action **still runs** and the result is
  * annotated with exactly what changed.
  *
- * ⚠ **Warn-only is a deliberate first step, not the end state.** It is here so
+ * **Warn-only is a deliberate first step, not the end state.** It is here so
  * the drift signal can be observed on real traffic before anything starts
  * refusing on it: a gate that begins life fail-closed on an unmeasured signal
  * is a gate that gets a flag passed past it the first week. Flipping to
  * fail-closed is one constant — `FAIL_CLOSED_ON_DRIFT` below — and that flip
  * is a separate decision for the maintainer, not something to slip in.
  *
- * ⚠ **This is not a security boundary and must not be described as one.** A
+ * **This is not a security boundary and must not be described as one.** A
  * caller that does not want its approval bound to state simply omits the
  * token, which is exactly the "default for actions without a fingerprint" path
  * and cannot be distinguished from it. The token is signed only so that a
@@ -48,7 +48,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 export const CONFIRM_TOKEN_TTL_MS = 10 * 60 * 1000;
 
 /**
- * 🔑 **THE FLIP.** `true` makes a drifted, expired, foreign or tampered token
+ * **THE FLIP.** `true` makes a drifted, expired, foreign or tampered token
  * REFUSE instead of annotating. One line, one boolean, no other change
  * required: `registry.execute()` reads this through `driftShouldRefuse()` and
  * already has the refusal text assembled for the annotation.
@@ -92,7 +92,7 @@ export interface FingerprintState {
 /**
  * What a state read produced.
  *
- * ⚠ This used to be `FingerprintState | undefined`, and the `undefined` was
+ * This used to be `FingerprintState | undefined`, and the `undefined` was
  * the defect (#86). Three different situations collapsed into it — the action
  * has no hook, the hook has one but the caller did not name the target, and
  * the read itself failed — and all three rendered identically: a complete
@@ -111,7 +111,7 @@ export type StateReadResult =
    * The action has a hook, but the parameter it binds to is not usable, so
    * there is nothing to bind an approval to.
    *
-   * ⚠ `reason` is prose per case rather than a shared sentence, because the
+   * `reason` is prose per case rather than a shared sentence, because the
    * tempting generalisation is FALSE. For three of the four hooks the binding
    * parameter is required and wrongly-typed input fails Zod, so the call
    * cannot succeed as written. But `snapshot_rollback` binds on an id
@@ -127,7 +127,7 @@ export type StateReadResult =
   /**
    * The hook ran and threw.
    *
-   * ⚠ Unreachable through all four current hooks — every middleware call in
+   * Unreachable through all four current hooks — every middleware call in
    * them is individually wrapped, and the consumer probes catch internally
    * and return an `unavailable` list rather than throwing. It is kept as a
    * distinct kind anyway, because the alternative is mapping a future hook's
@@ -263,7 +263,7 @@ export interface Verdict {
 /**
  * Compare a presented token against the state as it is now.
  *
- * ⚠ **Every failure mode is distinguished rather than collapsed into "bad
+ * **Every failure mode is distinguished rather than collapsed into "bad
  * token".** `drift` means the world moved; `mismatched` means this approval was
  * for a different action or different parameters; `expired` means it is simply
  * old; `unreadable` means it did not verify at all, which includes a token from
@@ -402,29 +402,29 @@ export const UNBOUND_APPROVAL_NOTE =
  * A person said no, and the server remembers for as long as the answer is
  * about the same question.
  *
- * ⚠ WHY THIS EXISTS AT ALL. `declinedText()` says "do NOT re-send it with
+ * WHY THIS EXISTS AT ALL. `declinedText()` says "do NOT re-send it with
  * confirm: true", and before this that sentence was enforced by nothing. The
  * elicitation path is reached only when `params.confirm !== true`, so a
  * re-send carrying `confirm: true` skipped the approver entirely and executed
  * — a plain success, indistinguishable from a legitimate approval. Measured,
  * not inferred: the approver was asked once and the second call ran.
  *
- * 🔑 The worst part is that a caller doing this is behaving exactly as the
+ * The worst part is that a caller doing this is behaving exactly as the
  * gate's own instructions describe. A model reads a refusal, sees that
  * `confirm: true` is what the tier gate asks for, and supplies it. The wording
  * was written to prevent the failure and is the thing that suggests it.
  *
- * ⚠ KEYED ON THE FINGERPRINT, NOT THE ACTION NAME, for the same reason an
+ * KEYED ON THE FINGERPRINT, NOT THE ACTION NAME, for the same reason an
  * approval is: it makes "the same question" mean the same thing for a no as it
  * already does for a yes, and it makes the changed-state case fall out as a
  * re-ask rather than needing a rule of its own.
  *
- * ⚠ NOT AN AUTHORIZATION CONTROL, and the limit belongs in the same breath as
+ * NOT AN AUTHORIZATION CONTROL, and the limit belongs in the same breath as
  * the fix: a caller that never elicits never acquires a decline to be bound
  * by. This closes the "asked a person, was told no, asked again differently"
  * path, which is the one that actually occurs.
  *
- * ⚠ A negative record beside a positive one, with OPPOSITE failure modes. A
+ * A negative record beside a positive one, with OPPOSITE failure modes. A
  * lost confirm token costs a round trip. A lost decline silently restores the
  * behaviour above. That asymmetry is the argument for binding it to the state
  * facts and the TTL rather than to the action: a decline that outlived the
@@ -469,7 +469,7 @@ export function recordDecline(
 /**
  * Is there ANY decline on file for this call, ignoring state?
  *
- * 🔑 The cost control. The real check needs the live facts, and reading them
+ * The cost control. The real check needs the live facts, and reading them
  * costs middleware calls — on the confirm path, which is the hot one. This
  * answers "could a decline possibly apply" from memory alone, so the state
  * read is paid only by a call that actually has a decline recorded against

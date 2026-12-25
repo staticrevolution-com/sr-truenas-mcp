@@ -190,7 +190,7 @@ export function looksBareIdentifier(identifier: string): boolean {
 /**
  * Which of the requested graphs are absent from the response.
  *
- * ⚠ This is the control that catches a filter returning `[]` *successfully*.
+ * This is the control that catches a filter returning `[]` *successfully*.
  * No error handling can catch it, because the call did succeed — the
  * middleware returns an empty list for an unmatched identifier rather than
  * raising, so `[]` propagated as though it were an answer. Measured on
@@ -290,7 +290,7 @@ export interface GraphCatalogEntry {
 /**
  * Does this request need the catalog read at all?
  *
- * ⚠ This is the whole cost control. Resolution costs one extra middleware
+ * This is the whole cost control. Resolution costs one extra middleware
  * call (~230ms warm, measured 2026-12-12), and it must be paid only by a
  * request that would otherwise get a wrong answer — never by a well-formed
  * one. A caller passing the full composite identifier makes no extra call.

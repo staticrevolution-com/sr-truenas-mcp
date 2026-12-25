@@ -1,7 +1,7 @@
 /**
  * Live in-use refusals: ask the system what is using a thing before destroying it.
  *
- * 🔑 **The idea, stated once.** A confirmation gate asks the caller whether it
+ * **The idea, stated once.** A confirmation gate asks the caller whether it
  * means to do something. It never asks the *system* whether anything else
  * depends on the target. Those are different questions, and the second one is
  * the one that catches "yes, delete it" issued against a dataset an SMB share
@@ -9,7 +9,7 @@
  * answers the second question, and the destructive handlers that matter refuse
  * until somebody has read the answer.
  *
- * ⚠ **It deliberately maintains no list of consumer kinds.** Every consumer
+ * **It deliberately maintains no list of consumer kinds.** Every consumer
  * reported here comes from `pool.dataset.attachments` / `pool.attachments`,
  * which is the middleware's own dependency registry — the same one the TrueNAS
  * UI warns from. A hand-kept list of "things that might use a dataset" is a
@@ -19,7 +19,7 @@
  * `Snapshot Task`, `VM`, `LXC`, `Docker` and `Apps` across 476 datasets
  * without this file knowing any of those names.
  *
- * ⚠ **Scope of that measurement, carried with the claim.** One system, 476
+ * **Scope of that measurement, carried with the claim.** One system, 476
  * datasets, 55 of which had at least one attachment. The test system has **no
  * iSCSI extents**, so whether an extent appears as an attachment is
  * **unverified** — which is why `zvolIscsiConsumers()` exists below as a
@@ -68,7 +68,7 @@ export interface ConsumerReport {
    * destroy anything: the destructive call goes to the same namespace that
    * just said the target is not there.
    *
-   * ⚠ This includes the datasets `pool.dataset.query` hides (`<pool>/ix-apps`,
+   * This includes the datasets `pool.dataset.query` hides (`<pool>/ix-apps`,
    * `<pool>/.system`), which exist in ZFS but not in that namespace —
    * consistent with `dataset_get`, where ENOENT already means ABSENT by
    * documented contract, and safe for the same reason: a method that cannot
@@ -76,7 +76,7 @@ export interface ConsumerReport {
    */
   targetAbsent?: boolean;
   /**
-   * ⚠ A probe that failed makes this report INCOMPLETE, and an incomplete
+   * A probe that failed makes this report INCOMPLETE, and an incomplete
    * report is treated as "in use" rather than "not in use" — see
    * `isInUse()`. An empty list of consumers and an unanswered question look
    * identical in a result and mean opposite things.
@@ -124,7 +124,7 @@ function toAttachment(raw: unknown): PoolAttachment | undefined {
 /**
  * Project a process record onto pid/name/service.
  *
- * ⚠ **`cmdline` is deliberately dropped, and this is a security decision, not
+ * **`cmdline` is deliberately dropped, and this is a security decision, not
  * tidiness.** A full command line is free text that can carry a credential
  * passed as an argument, and this server's response filter matches field
  * *names* — it is structurally incapable of redacting a secret embedded in a
@@ -153,7 +153,7 @@ const message = (err: unknown): string => (err instanceof Error ? err.message : 
  * accompanies an unknown dataset — measured verbatim on TrueNAS 27.0:
  * `[ENOENT] None: PoolDataset data-pool/.system does not exist (code 2)`.
  *
- * ⚠ A wording change upstream makes this return false, which routes the error
+ * A wording change upstream makes this return false, which routes the error
  * back to the fail-closed path. That is the right direction to be wrong in:
  * the failure mode is a refusal nobody wanted, not a deletion nobody approved.
  */
@@ -202,7 +202,7 @@ export async function datasetConsumers(
 /**
  * iSCSI extents backed by a zvol — a second, independent probe.
  *
- * ⚠ **Why this exists when `pool.dataset.attachments` is supposed to be the
+ * **Why this exists when `pool.dataset.attachments` is supposed to be the
  * registry.** The attachment probe was verified against live SMB, VM, LXC,
  * Docker and Apps consumers. It was **not** verified against an iSCSI extent,
  * because the test system has none, and "the registry probably covers it" is
@@ -213,7 +213,7 @@ export async function datasetConsumers(
  * carries a `zvol/<pool>/<name>` reference for a device extent, and `path`,
  * which carries a filesystem path for a file extent.
  *
- * ⚠ Scope: this probe's *necessity* is unverified (no extent existed to test
+ * Scope: this probe's *necessity* is unverified (no extent existed to test
  * against), while its *mechanism* is covered by unit tests with recorded
  * shapes. If it turns out attachments already reports extents, this becomes a
  * duplicate mention rather than a wrong one.
@@ -290,7 +290,7 @@ export function blockingAttachments(report: ConsumerReport): PoolAttachment[] {
 /**
  * Whether the target should be treated as in use.
  *
- * ⚠ **An unanswered probe counts as in use.** This is the fail-closed half,
+ * **An unanswered probe counts as in use.** This is the fail-closed half,
  * and it is the opposite of what reads naturally: a middleware error leaves
  * `attachments` empty, which looks exactly like "nothing depends on this".
  * Emptiness is not evidence of absence when the question was never answered.
@@ -401,7 +401,7 @@ export function consumerRefusal(opts: {
 /**
  * Disk membership: which pool (or the boot pool) claims a device.
  *
- * ⚠ **`disk.query` has a `pool` field and it cannot be trusted for this.**
+ * **`disk.query` has a `pool` field and it cannot be trusted for this.**
  * Measured 2026-12-02 on a system with two imported pools and 12 disks: every
  * single record reported `pool: null`, including the ten disks that are pool
  * members. A guard built on that field would have been green, trivial, and

@@ -21,7 +21,7 @@ import { TrueNASClient } from "../client.js";
  */
 
 /**
- * ⚠ THE ALLOWLIST IS THE SECURITY CONTROL. Do not convert it to a denylist.
+ * THE ALLOWLIST IS THE SECURITY CONTROL. Do not convert it to a denylist.
  *
  * Measured against TrueNAS 27.0 on 2026-11-27: `core.get_jobs` returns these
  * top-level fields —
@@ -44,7 +44,7 @@ import { TrueNASClient } from "../client.js";
  * And two are unbounded text that can quote anything: `logs_excerpt`,
  * `logs_path`.
  *
- * ⚠ None of the jobs present on the box when this was measured happened to
+ * None of the jobs present on the box when this was measured happened to
  * carry a credential. That is exactly why this is an allowlist: a denylist
  * tuned to the values observed on one day is a control calibrated against a
  * reassuring sample. Nothing is returned unless it is named here, so a field
@@ -66,7 +66,7 @@ export const JOB_FIELD_ALLOWLIST = [
 ] as const;
 
 /**
- * ⚠ `result` IS allowlisted, and that is only safe because of
+ * `result` IS allowlisted, and that is only safe because of
  * `projectJobResult` below. Read that before touching this list.
  */
 
@@ -85,7 +85,7 @@ export const JOB_FIELD_DENIED = [
 /**
  * Withhold a job result that no field-name filter could ever redact.
  *
- * 🔑 **The mechanism, which is the whole reason this exists.** This server's
+ * **The mechanism, which is the whole reason this exists.** This server's
  * response filter (`filterSensitiveFields`) matches on field NAMES. A bare
  * string has no field name, so the filter is *structurally* incapable of
  * redacting one — not by oversight, but because there is nothing to match.
@@ -100,7 +100,7 @@ export const JOB_FIELD_DENIED = [
  * So a scalar result is withheld here, before the filter ever sees it, and
  * replaced by a descriptor that says what was there.
  *
- * ⚠ **It is a SHAPE rule, deliberately, and not a list of dangerous
+ * **It is a SHAPE rule, deliberately, and not a list of dangerous
  * methods.** Two measurements say a method list cannot work:
  *
  *   1. Of the 105 `@job` methods on TrueNAS 27.0 (of 837 total), exactly
@@ -118,7 +118,7 @@ export const JOB_FIELD_DENIED = [
  * field-name filter can traverse them. That is the rule in one line: **we
  * return what we can filter.**
  *
- * ⚠ **"We return what we can filter" is a BOUND, not a guarantee.** The
+ * **"We return what we can filter" is a BOUND, not a guarantee.** The
  * filter matches the field names it recognises, so a string nested inside
  * an object under a name it does not recognise passes through untouched.
  * That is the field-name filter's own coverage bound rather than anything
@@ -127,7 +127,7 @@ export const JOB_FIELD_DENIED = [
  * pass through" as "objects are safe". Recorded 2026-11-27 as a known
  * residual, deliberately not fixed in the same change.
  *
- * ⚠ Scope of the measurement: TrueNAS 27.0, 2026-11-27, via
+ * Scope of the measurement: TrueNAS 27.0, 2026-11-27, via
  * `core.get_methods`. It enumerated the MIDDLEWARE's job methods, not this
  * server's 24 job-starting call sites — `job_get` queries by id against the
  * whole box and reaches jobs started from the UI or the API, and

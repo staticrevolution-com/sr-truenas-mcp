@@ -20,18 +20,18 @@ import {
  * asked again and executed**, as an ordinary success with no annotation saying
  * a person had said no.
  *
- * ⚠ The mechanism is that the elicitation block is reached only when
+ * The mechanism is that the elicitation block is reached only when
  * `needsConfirm && params.confirm !== true`. A re-send carries `confirm: true`,
  * so the condition is false and the decline recorded moments earlier is never
  * consulted — and nothing persisted it, so there was nothing to consult.
  *
- * 🔑 `declinedText()` already said "do NOT re-send it with confirm: true", and
+ * `declinedText()` already said "do NOT re-send it with confirm: true", and
  * that sentence was enforced by nothing. A caller that reads a refusal, sees
  * `confirm: true` is what the tier gate wants, and supplies it is behaving
  * exactly as the gate's own instructions describe. The wording was both the
  * prevention and the suggestion.
  *
- * ⚠ NOT an authorization control: a caller that never elicits never acquires
+ * NOT an authorization control: a caller that never elicits never acquires
  * a decline to be bound by. These tests cover the path that actually occurs —
  * asked a person, was told no, asked again.
  */
@@ -101,7 +101,7 @@ describe("#87 — the measured re-send", () => {
     expect(second).toContain("ALREADY ANSWERED");
     expect(second).toContain("does NOT override");
 
-    // ⚠ The load-bearing assertion: `ran` is still 0, and `asked` is still 1.
+    // The load-bearing assertion: `ran` is still 0, and `asked` is still 1.
     // Asked-once proves the refusal came from the RECORD and not from a second
     // prompt — without it, a second decline would make this pass while the
     // actual defect (no record at all) remained.
@@ -190,7 +190,7 @@ describe("#87 — a single no does not become permanent", () => {
 });
 
 /**
- * ⚠ THE TTL IS ENFORCED IN TWO PLACES, AND THE TEST ABOVE GATES NEITHER ONE.
+ * THE TTL IS ENFORCED IN TWO PLACES, AND THE TEST ABOVE GATES NEITHER ONE.
  *
  * Found by mutation, and only because a mutation came back GREEN. Disabling
  * `lookupDecline`'s expiry check alone: suite passes. Disabling
@@ -281,7 +281,7 @@ describe("#87 — negative controls", () => {
   });
 
   it("no state read happens on a confirm path with no decline on file", async () => {
-    // 🔑 The cost control. The decline check needs live facts, and that read
+    // The cost control. The decline check needs live facts, and that read
     // is on the hot path. It must be paid only by a call that actually has a
     // decline recorded against it.
     let reads = 0;
@@ -308,7 +308,7 @@ describe("#87 — negative controls", () => {
 describe("#87 — a decline outranks the handshake fallback", () => {
   it("refuses for the rest of the window even where elicitation is gone", async () => {
     /**
-     * ⚠ Falling through to the two-call handshake here would let the caller
+     * Falling through to the two-call handshake here would let the caller
      * approve on the person's behalf moments after they declined.
      *
      * The suite already refuses exactly that for a CANCELLED prompt. Treating

@@ -13,7 +13,7 @@ import { describeUnbindable, type StateBinder } from "../confirmation.js";
  * complete tier-1 warning ending in "call again with confirm: true", with no
  * serial, no pool-membership line and no token.
  *
- * ⚠ Nothing was broken. The hook read `params.dev_name`, found nothing, and
+ * Nothing was broken. The hook read `params.dev_name`, found nothing, and
  * correctly returned `undefined`. The defect was that `undefined` meant three
  * different things — no hook, target not named, probe failed — and ~274 of
  * this server's actions have no hook, so "no state block" IS the normal path.
@@ -59,7 +59,7 @@ describe("#86 — disk_wipe with the wrong parameter name", () => {
   });
 
   it("the correcting call still produces the state block and a token (positive control)", async () => {
-    // ⚠ Required by the issue, and load-bearing: without it, a bug that broke
+    // Required by the issue, and load-bearing: without it, a bug that broke
     // state binding entirely would make the assertion above pass.
     const reg = buildRegistry(quietClient());
     const out = text(await reg.execute("disk", "disk_wipe", { dev_name: "sda" }));
@@ -84,7 +84,7 @@ describe("#86 — every fingerprinted action reports its own binding parameter",
   });
 
   it('pool_export with id as the STRING "1" says it must be a number', async () => {
-    // ⚠ The trap worth a test of its own: the hook binds on `typeof id ===
+    // The trap worth a test of its own: the hook binds on `typeof id ===
     // "number"`, and a string id is what a shell or a JSON template produces
     // by default. Before #86 this was indistinguishable from omitting it.
     const reg = buildRegistry(quietClient());
@@ -107,7 +107,7 @@ describe("#86 — every fingerprinted action reports its own binding parameter",
   });
 
   /**
-   * ⚠ THIS ONE IS WORSE THAN THE ISSUE STATES, and it is why the refusal text
+   * THIS ONE IS WORSE THAN THE ISSUE STATES, and it is why the refusal text
    * does not claim "this call cannot validate".
    *
    * The issue observes that the `disk_wipe` case is "a safe outcome by luck,
@@ -154,7 +154,7 @@ describe("#86 — every fingerprinted action reports its own binding parameter",
 
 describe("#86 — a failed probe is not reported as a missing hook", () => {
   /**
-   * ⚠ Unreachable through the four real hooks, so it is tested with a stub.
+   * Unreachable through the four real hooks, so it is tested with a stub.
    *
    * Every middleware call inside them is individually wrapped, and the
    * consumer probes (`datasetConsumers`, `poolConsumers`, `diskMembership`)

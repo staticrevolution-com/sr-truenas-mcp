@@ -85,7 +85,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
       // which is how truncation becomes a fact in the response instead of an
       // invisible property of it.
       //
-      // ⚠ This action used to apply a silent `limit: 100` and hardcode the
+      // This action used to apply a silent `limit: 100` and hardcode the
       // filter slot to `[]`. Measured 2026-09-26 on a 231-entry directory: it
       // returned exactly 100 entries, in readdir order rather than sorted, with
       // no indication anything was withheld — and any filter the caller passed
@@ -95,7 +95,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
       // iff what you wanted happened to fall inside the first 100 entries. It
       // is worse here, because the natural next step after a listing is to
       // conclude something is NOT THERE. A short answer reads as an answer.
-      // ⚠ The over-fetch must never exceed the server's own cap. An earlier
+      // The over-fetch must never exceed the server's own cap. An earlier
       // revision used `Math.min(limit + 1, LISTDIR_MAX_LIMIT + 1)`, which asks
       // for 10001 at `limit: 10000` — and middlewared rejects that outright
       // with `[EINVAL] Options limit must be between 1 and 10000`. The action
@@ -321,7 +321,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
       // Stat back so an enqueued-but-ineffective write is not reported as a
       // write, and so the caller gets the resulting size/mode/mount_id.
       //
-      // ⚠ Scope of this check, measured on 26.0.0-BETA.1: `filesystem.put`
+      // Scope of this check, measured on 26.0.0-BETA.1: `filesystem.put`
       // calls `os.makedirs()` for a missing parent, so a missing DIRECTORY is
       // created rather than refused — this does not catch that, because there
       // is nothing to catch. It also does NOT catch a write beneath an
@@ -542,7 +542,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
       // own description used to promise. The middleware wants the full
       // composite string and answers a bare one with an empty list.
       //
-      // ⚠ The catalog read costs ~230ms warm (measured 2026-12-12), so it is
+      // The catalog read costs ~230ms warm (measured 2026-12-12), so it is
       // taken ONLY when an identifier actually looks bare. A caller passing
       // the composite string makes no extra call — the cost falls solely on
       // requests that today get a wrong answer.

@@ -16,7 +16,7 @@ const read = (rel: string) => readFileSync(resolve(REPO, rel), "utf8");
  * is the first thing an evaluating admin checks, and it generates support
  * questions from releases nobody here can reproduce on.
  *
- * ⚠ This gate does NOT restate the tested set. It **re-derives** it from the
+ * This gate does NOT restate the tested set. It **re-derives** it from the
  * one sentence in README.md that makes the claim, then asserts that no
  * user-facing document names a TrueNAS release outside it. So widening the
  * README sentence widens what the docs may mention — which is correct, since
@@ -104,7 +104,7 @@ describe("The TrueNAS version-support claim", () => {
 /**
  * Gates the ARC/memory reachability claim in `plans/ROADMAP.md`.
  *
- * ⚠ That entry was wrong for months in the direction that costs work: it
+ * That entry was wrong for months in the direction that costs work: it
  * described ARC and memory metrics as a hole needing a new handler and an SSH
  * design, when `reporting_graphs` / `reporting_get_data` already reach
  * `arcsize` and `memory` as tier-3 reads. A roadmap entry that overstates a

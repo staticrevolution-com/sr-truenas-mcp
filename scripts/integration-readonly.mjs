@@ -6,7 +6,7 @@
  * runnable by hand. It speaks MCP over stdio to the built server, exactly as a
  * client would, and exercises tier-3 reads only.
  *
- * 🔑 **Three properties, and each one is deliberate.**
+ * **Three properties, and each one is deliberate.**
  *
  * 1. **It cannot write, and not because it promises not to.** The server is
  *    started with `TRUENAS_READ_ONLY=1`, so tiers 0, 1 and 2 are never
@@ -20,7 +20,7 @@
  *    its Actions logs. A TrueNAS read returns dataset names, share paths, disk
  *    serials, user names — the operator's infrastructure, in a log anyone can
  *    read. So the output is: action name, pass/fail, and a size or count.
- *    ⚠ If you add an assertion here, assert on a SHAPE, never by printing the
+ *    If you add an assertion here, assert on a SHAPE, never by printing the
  *    value you are asserting about.
  *
  * 3. **It fails on a silent empty.** A read that returns zero rows where the
@@ -86,7 +86,7 @@ class Client {
     const res = await this.send("tools/call", { name: "truenas", arguments: args });
     if (res.error) throw new Error(`transport error: ${res.error.message}`);
     const text = (res.result?.content ?? []).map((c) => c.text).join("\n");
-    // ⚠ `structuredContent` is forwarded deliberately. It was dropped here,
+    // `structuredContent` is forwarded deliberately. It was dropped here,
     // which made every machine-readable marker the server sets invisible to
     // this script — so the only thing left to branch on was the prose, and
     // the caller below duly matched a regex against it.
@@ -202,7 +202,7 @@ async function main() {
 
   for (const name of MUST_BE_ABSENT) {
     const res = await client.call({ category: "storage", action: name, params: {} });
-    // 🔑 Keyed on the refusal CODE, not on the message text, for the same
+    // Keyed on the refusal CODE, not on the message text, for the same
     // reason the response-cap check is: a regex reads prose the server is free
     // to reword, so it is a check that can silently stop firing — and this one
     // guards the read-only FENCE, which is the last assertion anybody wants
@@ -224,7 +224,7 @@ async function main() {
       const res = await client.call({ category, action, params: {} });
       const bytes = Buffer.byteLength(res.text, "utf8");
 
-      // ⚠ THE WITHHOLD CHECK MUST PRECEDE THE ERROR CHECK, and that ordering
+      // THE WITHHOLD CHECK MUST PRECEDE THE ERROR CHECK, and that ordering
       // is the whole content of this block.
       //
       // A response the server withheld for being over its size cap is a
@@ -239,7 +239,7 @@ async function main() {
       // to `FAIL error: RESPONSE WITHHELD`, taking the run from 23/23 to
       // 21/23 and exit 1. Nothing about the NAS or the key had changed.
       //
-      // 🔑 Keyed on `structuredContent.code`, NOT on the message text. The
+      // Keyed on `structuredContent.code`, NOT on the message text. The
       // regex this replaces would have kept working, and that is the problem:
       // it reads prose the server is free to reword, so it is a check that
       // can silently stop firing. Reading the marker makes this block a gate
@@ -257,7 +257,7 @@ async function main() {
         continue;
       }
 
-      // ⚠ Error detection is on the TOP-LEVEL shape, not on the substring
+      // Error detection is on the TOP-LEVEL shape, not on the substring
       // `"error":` anywhere in the body. Measured: `job_list` legitimately
       // returns an `error` field PER JOB — it is where a failed job's message
       // lives — so a substring check reported a healthy read as a failure. A

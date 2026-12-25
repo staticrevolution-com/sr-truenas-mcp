@@ -61,7 +61,7 @@ export function createServer(config: ServerConfig): McpServer {
       maxResponseBytes: config.maxResponseBytes,
       fence: config.fence,
     }),
-    // ⚠ A FENCED BACKEND REGISTERS NO RESOURCES AT ALL.
+    // A FENCED BACKEND REGISTERS NO RESOURCES AT ALL.
     //
     // The 12 MCP resources bypass the registry entirely — they hold their own
     // `client.call`s — so the fence in `execute()` does not touch them. One of

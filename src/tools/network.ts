@@ -671,7 +671,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
       // was a wiped pool member or a wiped boot disk, and the only difference
       // between those and the intended target is one or two characters.
       //
-      // ⚠ `disk.query` HAS a `pool` field and it is not usable for this.
+      // `disk.query` HAS a `pool` field and it is not usable for this.
       // Measured 2026-12-02 on a system with two imported pools: all 12 disk
       // records reported `pool: null`, the ten pool members included. A guard
       // on that field would have been green and wrong on every disk it existed

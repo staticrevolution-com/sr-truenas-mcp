@@ -10,7 +10,7 @@ import type { TrueNASClient } from "./client.js";
  * description, so **discovery** says the id is resolvable — not just the
  * payload returned after the call.
  *
- * ⚠ It lives here, in one place, referenced by all 24 call sites, rather than
+ * It lives here, in one place, referenced by all 24 call sites, rather than
  * being written out at each. Twenty-four copies of a sentence are twenty-four
  * things that drift, and the one in `job-utils.ts` would be the one nobody
  * updates. `job-wrapping.test.ts` asserts every such action carries it, by

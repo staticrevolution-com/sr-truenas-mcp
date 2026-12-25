@@ -7,13 +7,13 @@ import { DEFAULT_MAX_RESPONSE_BYTES } from "../filters.js";
 /**
  * A withheld response must be distinguishable from data WITHOUT reading prose.
  *
- * Measured live on 2026-12-12 against the deployed v1.8.0 backend: charm's
- * retention sweep calls `storage/snapshot_list` with `params: {}` — the whole
- * pool, 2.29 MB — and got the cap's refusal text back as an ORDINARY SUCCESS.
- * It JSON-decoded the response, failed on the `R` of `RESPONSE WITHHELD`, and
- * could only report retention NOT ASSESSED.
+ * Measured live on 2026-12-12 against the deployed v1.8.0 backend: an
+ * automated retention sweep calls `storage/snapshot_list` with `params: {}` —
+ * the whole pool, 2.29 MB — and got the cap's refusal text back as an ORDINARY
+ * SUCCESS. It JSON-decoded the response, failed on the `R` of
+ * `RESPONSE WITHHELD`, and could only report retention NOT ASSESSED.
  *
- * 🔑 That it failed safe is luck, not design. The decode threw because the
+ * That it failed safe is luck, not design. The decode threw because the
  * refusal happens not to be JSON; a caller that instead checked for an array,
  * or read `.length`, or logged the text and carried on, would have treated "no
  * data" as "no snapshots" — and for a RETENTION sweep, "no snapshots" is the
@@ -21,7 +21,7 @@ import { DEFAULT_MAX_RESPONSE_BYTES } from "../filters.js";
  * response contradicted that reading, and the old text actively encouraged it:
  * it opened with "Nothing is wrong with the system and nothing failed".
  *
- * ⚠ The distinction the server was collapsing: **the server being healthy and
+ * The distinction the server was collapsing: **the server being healthy and
  * the caller getting its answer are different claims.** An absent `isError`
  * asserts the second one. The refusal is deliberate, the NAS is fine, and the
  * call still did not return what was asked for.
@@ -73,7 +73,7 @@ describe("an over-cap response reports itself as an error", () => {
     const reg = buildRegistry(snapshotClient(OVER_CAP));
     const r = (await reg.execute("storage", "snapshot_list", {})) as Envelope;
 
-    // The shape mirrors sr-mcp-gateway's own `backend_unavailable` result, so a
+    // The shape mirrors a gateway's own `backend_unavailable` result, so a
     // client already branching on `code` needs no new parsing for this case.
     expect(r.structuredContent).toMatchObject({
       code: "response_withheld",
@@ -84,11 +84,11 @@ describe("an over-cap response reports itself as an error", () => {
   });
 
   it("survives the SDK boundary, which is the only path a real client sees", async () => {
-    // ⚠ `reg.execute` is not what charm talks to. dispatch() returns the
-    // registry's envelope verbatim (mcp-adapter.ts), and sr-mcp-gateway's
-    // federation router relays the backend's CallToolResult unchanged — so
-    // this assertion is what makes the fix observable through the gateway
-    // rather than merely true inside this repo.
+    // `reg.execute` is not what a remote caller talks to. dispatch() returns
+    // the registry's envelope verbatim (mcp-adapter.ts), and a federating
+    // gateway relays the backend's CallToolResult unchanged — so this
+    // assertion is what makes the fix observable through a gateway rather
+    // than merely true inside this repo.
     const reg = buildRegistry(snapshotClient(OVER_CAP));
     const r = (await dispatch(reg, {
       category: "storage",
@@ -128,13 +128,13 @@ describe("the flag is set ONLY when data was withheld", () => {
   });
 
   it("a confirm-gate warning is NOT an error — it is a protocol step", async () => {
-    // 🔑 The boundary that keeps this change narrow. A tier 1/2 first call
+    // The boundary that keeps this change narrow. A tier 1/2 first call
     // returns a warning and expects to be called again; flagging it would
     // make every destructive-action handshake render as a failure, and the
     // caller DID get what the protocol owes it. The discriminator is "did
     // the caller get the data it asked for", not "was this a refusal".
     //
-    // ⚠ HONEST SCOPE: this case is green for a STRUCTURAL reason, not because
+    // HONEST SCOPE: this case is green for a STRUCTURAL reason, not because
     // of the change above. The warning returns from `execute` directly
     // (registry.ts:737) and never traverses `filterToolResult`, so it cannot
     // acquire `isError` however that function is mutated — verified by

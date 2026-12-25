@@ -19,11 +19,11 @@ import {
  * worth proving rather than asserting: that the fence covers actions added
  * later, and that nothing can go round it.
  *
- * ⚠ Asserted through `dispatch()` wherever a caller-visible result matters, so
+ * Asserted through `dispatch()` wherever a caller-visible result matters, so
  * what is checked is what a client sees — a fence refusal must arrive as an
  * error result, not as a success carrying prose.
  *
- * 🔑 Every rule here was checked by REMOVING the rule and watching its test
+ * Every rule here was checked by REMOVING the rule and watching its test
  * fail by name. A test that passes because of the structure around it, rather
  * than because of the rule it names, is the failure mode this suite exists to
  * avoid — and it has bitten this repo three times.
@@ -98,20 +98,20 @@ describe("the allowed-action list is default-deny", () => {
 
     expect(r.isError).toBe(true);
     expect(r.structuredContent?.code).toBe("fence_action_not_allowed");
-    // ⚠ Inside the fence and still refused: being a harmless read of a
+    // Inside the fence and still refused: being a harmless read of a
     // permitted dataset is not what earns an action its place on the list.
     expect(ran).toEqual([]);
   });
 
   /**
-   * 🔑 THE COVERS-ACTIONS-ADDED-LATER TEST.
+   * THE COVERS-ACTIONS-ADDED-LATER TEST.
    *
    * Walks every action the real registry registers and asserts a refusal for
    * each one the fence does not allow — so an action added to this server in a
    * year is refused by this fence without anyone editing this file, and this
    * test proves it rather than the design claiming it.
    *
-   * ⚠ The count is checked against the registry, not hard-coded. A hard-coded
+   * The count is checked against the registry, not hard-coded. A hard-coded
    * expectation passes unchanged when the registry shrinks to nothing, which is
    * the one way this test could pass while testing nothing.
    */
@@ -175,7 +175,7 @@ describe("the five flags are refused outright", () => {
   });
 
   it("refuses a flag even when it is false", async () => {
-    // ⚠ The VALUE is not consulted. `recursive: false` is harmless today, but
+    // The VALUE is not consulted. `recursive: false` is harmless today, but
     // reading the value means the refusal depends on a boolean the caller
     // supplies, and a fence whose scope the caller decides is not a fence.
     const { reg } = setup(prefixFence());
@@ -226,7 +226,7 @@ describe("parameters are allow-listed per action", () => {
   it.each(["a%z", "a,b", "a@b", "a/b", "-a", "a b"])(
     "refuses the snapshot name %s on snapshot_create",
     async (name) => {
-      // ⚠ The name was unchecked, while the same string arriving inside a
+      // The name was unchecked, while the same string arriving inside a
       // snapshot ID was strictly validated — so the identical hazard was
       // refused on the way in and permitted on the way out.
       const { reg, ran } = setup(prefixFence());
@@ -272,7 +272,7 @@ describe("snapshot_clone pins the destination and the source", () => {
   });
 
   it("refuses a deeper destination whose LAST component is a listed app", async () => {
-    // ⚠ THIS is the depth test that discriminates, and the one above is not.
+    // THIS is the depth test that discriminates, and the one above is not.
     // With the depth check removed, `<prefix>/app-a/inner` is still refused —
     // by the app lookup, because "inner" is not a listed app — so that test
     // passes for a reason other than the rule it names. Found by mutation:
@@ -291,7 +291,7 @@ describe("snapshot_clone pins the destination and the source", () => {
   });
 
   it("refuses a destination of the right depth that is not under the prefix", async () => {
-    // ⚠ The depth check and the prefix check are two rules, and mutation
+    // The depth check and the prefix check are two rules, and mutation
     // showed the second was ungated: dropping the component comparison while
     // keeping the depth comparison failed nothing, because every case tried
     // so far happened to sit under the prefix. This one is the right shape
@@ -326,7 +326,7 @@ describe("snapshot_clone pins the destination and the source", () => {
   });
 
   it("refuses a production source that is not this app's pair", async () => {
-    // 🔑 The pairing. `app-b`'s snapshot into `app-a`'s slot names two
+    // The pairing. `app-b`'s snapshot into `app-a`'s slot names two
     // datasets that are each individually permitted, and the call is still
     // wrong: the fence is on the PAIR.
     const { reg, ran } = setup(prefixFence());
@@ -339,7 +339,7 @@ describe("snapshot_clone pins the destination and the source", () => {
   });
 
   it("refuses a source that merely starts with the paired dataset's name", async () => {
-    // ⚠ EQUALS, not starts-with. `app-a-old` shares a string prefix with
+    // EQUALS, not starts-with. `app-a-old` shares a string prefix with
     // `app-a` and is a different dataset; a `startsWith` admits it.
     const { reg } = setup(prefixFence());
     const r = await call(reg, "snapshot_clone", {
@@ -426,7 +426,7 @@ describe("snapshot ids are strict", () => {
   });
 
   it("parses the dataset from the FIRST @, and refuses an @ in a dataset component", () => {
-    // 🔑 Two independent guards, and worth keeping both.
+    // Two independent guards, and worth keeping both.
     //
     // Splitting on the LAST "@" — the other plausible reading — makes
     // `<prefix>/app-a@a@b` parse as dataset `<prefix>/app-a@a`. The two
@@ -434,7 +434,7 @@ describe("snapshot ids are strict", () => {
     // is refused rather than resolved.
     expect(splitSnapshotId(`${PREFIX}/app-a@a@b`)).toBeUndefined();
 
-    // ⚠ And separately, "@" is now refused inside a dataset component at all.
+    // And separately, "@" is now refused inside a dataset component at all.
     // An earlier version of this test asserted the opposite as its premise —
     // that nothing forbade it — which was true and was itself the defect:
     // `dataset_delete` could be handed `<prefix>/x@snap`, a snapshot id
@@ -478,7 +478,7 @@ describe("lists return nothing from outside the fence", () => {
   ];
 
   it("drops every dataset row outside the fence, keeping children only", async () => {
-    // ⚠ This is the half a params check cannot do. `dataset_list`'s only
+    // This is the half a params check cannot do. `dataset_list`'s only
     // filter is an OPTIONAL pool name applied client-side over an unfiltered
     // `pool.dataset.query`, so the handler legitimately returns the whole box
     // and the fence has to narrow the answer.
@@ -505,14 +505,14 @@ describe("lists return nothing from outside the fence", () => {
 
   it("requires a dataset for snapshot_list, so paging cannot hide the answer", async () => {
     /**
-     * 🔑 THE PAGING DEFECT. `limit` and `offset` go to the SERVER; the
+     * THE PAGING DEFECT. `limit` and `offset` go to the SERVER; the
      * outbound filter runs on the page that comes back. So `limit: 50` with no
      * dataset asks for the first 50 snapshots of the whole pool, the filter
      * narrows that page to nothing, and the caller reads an empty list as
      * "this dataset has no snapshots" — on which a sweeper leaves clones
      * behind, and a clone holds its origin snapshot against retention.
      *
-     * ⚠ Exactly the class of bug this handler's own comment records: the
+     * Exactly the class of bug this handler's own comment records: the
      * dataset filter applied client-side while the page was chosen
      * server-side, which "worked" only when the dataset fell inside the page.
      * Requiring the parameter pushes the filter to the server, where paging
@@ -533,13 +533,13 @@ describe("lists return nothing from outside the fence", () => {
 
     expect(r.isError).toBe(true);
     expect(r.structuredContent?.code).toBe("fence_required_parameter_missing");
-    // ⚠ Refused, not answered: the handler never ran, so there is no page to
+    // Refused, not answered: the handler never ran, so there is no page to
     // misread. Answering this call at all is the defect, whatever it returns.
     expect(ran).toEqual([]);
   });
 
   it("refuses a list query aimed outside rather than answering it empty", async () => {
-    // ⚠ An empty list reads as "nothing there", which for a reaper licenses
+    // An empty list reads as "nothing there", which for a reaper licenses
     // doing nothing. A query outside the fence is a different fact and gets a
     // different answer.
     const { reg } = setup(prefixFence(), datasets);
@@ -549,7 +549,7 @@ describe("lists return nothing from outside the fence", () => {
   });
 
   it("withholds a payload that is not an array of rows", async () => {
-    // ⚠ A SEPARATE CASE from the unattributable row below, and mutation
+    // A SEPARATE CASE from the unattributable row below, and mutation
     // proved it: `[{unexpected: "shape"}]` IS an array, so it exercises the
     // per-row branch and leaves the not-an-array branch untested. Making the
     // not-an-array branch fail open failed no test at all until this existed.
@@ -563,7 +563,7 @@ describe("lists return nothing from outside the fence", () => {
   });
 
   it("withholds a list whose rows it cannot attribute, rather than passing it through", async () => {
-    // ⚠ FAILS CLOSED on an unrecognised shape. Passing it through would hand
+    // FAILS CLOSED on an unrecognised shape. Passing it through would hand
     // over exactly the inventory the fence withholds, on the one occasion
     // nobody is watching: an upstream shape change.
     const { reg } = setup(prefixFence(), [{ unexpected: "shape" }]);
@@ -665,7 +665,7 @@ describe("the fence fails closed at boot", () => {
     ["the app list", "TRUENAS_DATASET_APPS"],
     ["the allowlist", "TRUENAS_DATASET_ALLOWLIST"],
   ])("refuses to start when %s is present but blank", (_label, key) => {
-    // ⚠ `TRUENAS_DATASET_FENCE=""` is what a FAILED SUBSTITUTION leaves on the
+    // `TRUENAS_DATASET_FENCE=""` is what a FAILED SUBSTITUTION leaves on the
     // fenced registration, and trimming makes it identical to "unset" — so the
     // one process that must be fenced would come up unfenced while looking
     // configured. "The operator said nothing" and "the operator said nothing
@@ -683,7 +683,7 @@ describe("the fence fails closed at boot", () => {
   });
 
   it("refuses a blank mode with nothing else set — the whole-substitution failure", () => {
-    // ⚠ THE CASE THE OTHER BLANK TESTS DO NOT COVER, and mutation showed it:
+    // THE CASE THE OTHER BLANK TESTS DO NOT COVER, and mutation showed it:
     // with the blank check removed, three of those four still fail through
     // some other error, because they set the remaining variables and trip the
     // stray-data or missing-data checks instead. This one sets nothing else —
@@ -695,7 +695,7 @@ describe("the fence fails closed at boot", () => {
   });
 
   it("refuses a prefix set with the mode forgotten, rather than running unfenced", () => {
-    // 🔑 THE CASE THAT MATTERS MOST. To whoever set it, the fence is on. With
+    // THE CASE THAT MATTERS MOST. To whoever set it, the fence is on. With
     // no check, the process runs with no fence at all — honouring the typo
     // instead of the intent, which is the one outcome worse than not starting.
     const r = parseFence({ TRUENAS_DATASET_PREFIX: PREFIX, TRUENAS_DATASET_APPS: "a=p/q" });
@@ -706,7 +706,7 @@ describe("the fence fails closed at boot", () => {
   it.each(["constructor", "toString", "hasOwnProperty", "__proto__"])(
     "refuses the prototype-shaped action name %s",
     async (name) => {
-      // ⚠ `ALLOWED[mode]["constructor"]` resolves to a function on Object's
+      // `ALLOWED[mode]["constructor"]` resolves to a function on Object's
       // prototype, so a bare truthiness test treats it as a rule. It threw
       // rather than admitting anything — `rule.params` is undefined on a
       // function — but a refusal arriving as a crash is not the refusal this
@@ -752,12 +752,12 @@ describe("matching is by path component", () => {
 
 describe("the tier 1 handshake survives a fresh process per call", () => {
   /**
-   * 🔑 The handshake works on a fenced backend, because it carries NO
+   * The handshake works on a fenced backend, because it carries NO
    * server-side state. `confirm` and `reason` are
    * ordinary parameters, so a backend that starts a fresh process per client
    * session loses nothing between the warning call and the executing one.
    *
-   * ⚠ The thing that WOULD NOT survive is a `confirm_token`: the signing key
+   * The thing that WOULD NOT survive is a `confirm_token`: the signing key
    * is random per process and never persisted, deliberately. A token is a
    * correctness aid, not an authorisation control, and omitting it is always
    * permitted, so a caller sends `id`, `confirm` and `reason` and nothing else.
@@ -785,7 +785,7 @@ describe("the tier 1 handshake survives a fresh process per call", () => {
 
 describe("a fenced backend registers no MCP resources", () => {
   /**
-   * ⚠ THE HOLE THE FENCE'S OWN RULES MISSED. The 12 resources hold their own
+   * THE HOLE THE FENCE'S OWN RULES MISSED. The 12 resources hold their own
    * `client.call`s and so are never reached by the gate in `execute()` —
    * `truenas://storage/datasets` is an unfiltered `pool.dataset.query` over
    * the whole box, and `storage/pools`, `sharing` and `apps` leak comparable

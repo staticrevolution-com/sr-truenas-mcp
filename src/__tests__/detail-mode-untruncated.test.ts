@@ -12,11 +12,11 @@ import { dispatch, type TrueNASToolArgs } from "../mcp-adapter.js";
  * Gate on detail mode: every registered action's full parameter descriptions
  * must appear verbatim in `describeActions()` output.
  *
- * ⚠ The assertion is EQUALITY TO THE SOURCE, never a length. A length check
+ * The assertion is EQUALITY TO THE SOURCE, never a length. A length check
  * passes against any text long enough, including a differently-truncated one,
  * and would not have caught the defect this mode exists to fix.
  *
- * ⚠ The source is read through Zod's own public `.description` accessor, NOT
+ * The source is read through Zod's own public `.description` accessor, NOT
  * through `extractParams()`. Comparing the renderer against the extractor it
  * is built on would be two records sharing an ancestor: one bug in the
  * extractor would appear on both sides and the gate would agree with it.
@@ -193,7 +193,7 @@ describe("detail combined with execution is REFUSED, and nothing runs", () => {
    * the tool's only callback — so this exercises the live path rather than a
    * reimplementation of it.
    *
-   * ⚠ Every case here asserts TWO things: that the call was refused, and that
+   * Every case here asserts TWO things: that the call was refused, and that
    * the handler's call counter did not move. Asserting only the message would
    * pass against a version that refused AFTER dispatching, which is the one
    * outcome that actually matters.

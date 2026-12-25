@@ -327,7 +327,7 @@ describe("job_list filtering goes to the server", () => {
 
 describe("a scalar job result is withheld — the field-name filter cannot redact one", () => {
   /**
-   * ⚠ This is the defect the allowlist did NOT cover. `arguments` and
+   * This is the defect the allowlist did NOT cover. `arguments` and
    * `credentials` were excluded by name; `result` was allowlisted because it
    * is the point of the action. But `filterSensitiveFields` matches field
    * NAMES, and a bare string has none — so a string result reached the caller

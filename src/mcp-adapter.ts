@@ -126,7 +126,7 @@ const TRUENAS_TOOL_SCHEMA = {
  * Lives here because this file is the only runtime importer of SDK symbols,
  * and asking a client for input is unavoidably an SDK operation.
  *
- * ⚠ **Capability check mirrors the SDK's own.** `elicitInput` throws unless the
+ * **Capability check mirrors the SDK's own.** `elicitInput` throws unless the
  * client advertised `elicitation.form` specifically — a client advertising the
  * older bare `elicitation: {}` does NOT satisfy it. Rather than guess which
  * spec revision a client speaks, the check here is the same one the SDK makes,
@@ -227,7 +227,7 @@ export interface McpServerInit {
    * adapter doesn't need to know about `TrueNASClient` or any project-side
    * resource shape.
    *
-   * ⚠ OPTIONAL, and omitting it registers NO resources — which is what a
+   * OPTIONAL, and omitting it registers NO resources — which is what a
    * dataset-fenced backend does. The resources hold their own client calls and
    * so are not reached by the fence in `execute()`; one of them lists every
    * dataset on the box. See the comment at the call site in `index.ts`.
@@ -260,7 +260,7 @@ export interface McpToolResult {
 /**
  * Is this an `ActionRefusal` — a coded refusal that never reached a handler?
  *
- * ⚠ Checks for the CODE, not merely for an `error` key. `job_list` legitimately
+ * Checks for the CODE, not merely for an `error` key. `job_list` legitimately
  * returns an `error` field per job (it is where a failed job's message lives),
  * and this repo has already shipped one bug from treating `error`-anywhere as a
  * failure. A shape that was deliberately marked by `execute` is the only thing
@@ -308,7 +308,7 @@ export async function dispatch(
   // Checked FIRST, before any execute path, so a request carrying
   // `detail: true` cannot dispatch a handler under any circumstance.
   //
-  // ⚠ A call that asks for detail AND carries execution intent is REFUSED,
+  // A call that asks for detail AND carries execution intent is REFUSED,
   // not silently reinterpreted. An earlier revision returned the description
   // instead, which is fail-safe in that nothing runs — but it reports a
   // description as though it were the outcome of the action, so a caller that
@@ -340,7 +340,7 @@ export async function dispatch(
           `To read its full parameter descriptions first, call again with detail: true and no ${intent.join("/")}.`,
         ].join("\n"),
         true,
-        // ⚠ This path ALREADY returned isError: true — it is the one refusal in
+        // This path ALREADY returned isError: true — it is the one refusal in
         // the server that always did, which is why it is not in the list of
         // paths this change fixes. What it lacked was a CODE: a caller could
         // tell that something failed, but not that the cause was the shape of
@@ -381,14 +381,14 @@ export async function dispatch(
       return result as McpToolResult;
     }
 
-    // ⚠ RENDER-PATH CHANGE. A coded refusal from `execute` is returned as an
+    // RENDER-PATH CHANGE. A coded refusal from `execute` is returned as an
     // ERROR result, where it used to be JSON.stringify'd into an ordinary
     // success. So an unknown action, a wrong category, a failed validation and
     // a read-only refusal now render as failed tool calls in a client, and a
     // machine caller can branch on `structuredContent.code` instead of
     // inspecting the payload.
     //
-    // 🔑 The discriminator for the whole family is NOT "is this a refusal" but
+    // The discriminator for the whole family is NOT "is this a refusal" but
     // "does re-calling as instructed yield the data". It does not here: no
     // retry fixes a misspelled action, and nothing the CALLER does fixes a
     // read-only refusal at all. The confirm-gate warning and REASON REQUIRED

@@ -396,21 +396,21 @@ export function register(server: McpServer, client: TrueNASClient): void {
         ),
     },
     async ({ id, fields, include_children }) => {
-      // ⚠ Deliberately NO fallback to the ZFS namespace on ENOENT.
+      // Deliberately NO fallback to the ZFS namespace on ENOENT.
       //
       // Internal datasets (the apps/Docker root and its children) are omitted
       // from `pool.dataset.query` by TrueNAS itself, and they stay omitted
       // here: hidden by default is the operator's stated preference, and
       // `dataset_zfs_query` is the explicit way to ask for them by name.
       //
-      // ⚠ There is a second reason not to soften this, which is easy to lose:
-      // **ENOENT from this action is a cross-repo contract.** sr-charm's
-      // dataset-conversion plan uses `dataset_get` ENOENT as one of three
-      // independent absence proofs when verifying `pool.dataset.delete` —
-      // specifically below ~1 GB, where pool-space deltas are pure noise. If
-      // this ever returned a record for something the dataset namespace says
-      // is gone, charm would report a destroyed dataset as still present and
-      // the operator would conclude a destroy had failed.
+      // There is a second reason not to soften this, which is easy to lose:
+      // ENOENT from this action means ABSENT, and callers rely on it. One
+      // verifying that `pool.dataset.delete` actually destroyed something
+      // needs an absence proof that does not depend on pool-space deltas,
+      // which are pure noise below about 1 GB. If this ever returned a record
+      // for something the dataset namespace says is gone, such a caller would
+      // report a destroyed dataset as still present and the operator would
+      // conclude a destroy had failed.
       const result = (await client.call("pool.dataset.get_instance", [id])) as Record<string, unknown>;
       return {
         content: [{ type: "text", text: JSON.stringify(shapeDataset(result, fields, include_children), null, 2) }],
@@ -448,7 +448,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
         // reachable through this action; it would only move the refusal
         // downstream and lose the one thing a caller can act on — the name of
         // the action that does answer the question. Say that here instead.
-        // ⚠ `validateDatasetName` is deliberately left exactly as it is: its
+        // `validateDatasetName` is deliberately left exactly as it is: its
         // charset matches what this middleware method accepts, and it is the
         // shared control for 8 ZFS-side call sites.
         if (path.includes("@")) {
@@ -1173,7 +1173,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
       // `new = old.updated(data)`, i.e. it merges the delta onto the stored
       // record. So an omitted field is preserved, not nulled.
       //
-      // ⚠ That is a property of the upstream method, not of this handler, and
+      // That is a property of the upstream method, not of this handler, and
       // it is exactly the property Portainer's `git/redeploy` does NOT have —
       // there, omitting `Env` wipes it. Building a full object here and
       // filling the gaps with nulls would convert a safe partial edit into
@@ -1247,7 +1247,7 @@ function isNotSubscriptableError(message: string): boolean {
  * upstream in commit b237df99 (NAS-140147, 27.0.0-BETA.1), which rewrote the
  * body to `task.enabled` / `task.id`.
  *
- * ⚠ The manual workaround carries a trap, so it is spelled out rather than
+ * The manual workaround carries a trap, so it is spelled out rather than
  * merely named. zettarepl decides which snapshots a task's retention owns via
  * `PeriodicSnapshotTaskSnapshotOwner.owns_snapshot`, which requires
  * `schedule.should_run()` to accept the timestamp parsed out of the snapshot

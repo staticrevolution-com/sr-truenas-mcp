@@ -12,14 +12,14 @@ import { dispatch } from "../mcp-adapter.js";
  * and for the two declines that is the worst place for it: a person was asked
  * and said no, and the protocol said the call went fine.
  *
- * 🔑 The discriminator is unchanged and is what keeps the confirm handshake
+ * The discriminator is unchanged and is what keeps the confirm handshake
  * out: *does re-calling as instructed yield the data?* `declinedText()` says
  * in so many words "do NOT re-send it with confirm: true", so re-calling is
  * the one thing a caller must not do — while the confirm-gate warning and
  * REASON REQUIRED say re-call and you get your answer. Both of those stay
  * successes, asserted below so the boundary lives next to the thing it bounds.
  *
- * ⚠ Asserted through `dispatch()`, so what is checked is what a client sees.
+ * Asserted through `dispatch()`, so what is checked is what a client sees.
  */
 
 const TIER1 = "dataset_delete";
@@ -76,7 +76,7 @@ describe("a decline is an error result", () => {
   });
 
   it("a remembered decline is told apart from a fresh one, and carries its age", async () => {
-    // ⚠ `age_ms` is the one fact a caller cannot derive: the refusal is
+    // `age_ms` is the one fact a caller cannot derive: the refusal is
     // replayed from the store, so without it there is no way to tell a
     // refusal just earned from one inherited from a call minutes ago. The two
     // codes differ for the same reason — "you were refused" and "you were
@@ -104,7 +104,7 @@ describe("a decline is an error result", () => {
 
 describe("the detail+execute refusal gains a code it never had", () => {
   it("reports the cause as the request's own shape", async () => {
-    // ⚠ This path ALREADY returned isError: true — the only refusal in the
+    // This path ALREADY returned isError: true — the only refusal in the
     // server that always did, which is why it is not one of the paths this
     // change fixes. It is here because it lacked a code: a caller could tell
     // that something failed but not that the cause was its own request shape,
@@ -153,7 +153,7 @@ describe("the boundary: what stays a success", () => {
   });
 
   it("the drift refusal is deliberately uncoded while it is unreachable", async () => {
-    // 🔑 Not an omission. It is a no-data refusal by the same test as the
+    // Not an omission. It is a no-data refusal by the same test as the
     // declines, so it WILL need a code — but the constant that reaches it is
     // false, so no call has ever taken the branch. A marker on an unreachable
     // path is one no caller can observe and no test can exercise, which is

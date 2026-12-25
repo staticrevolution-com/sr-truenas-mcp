@@ -70,7 +70,7 @@ function nested(parent: string, dirs: number, each: number, bytes = 512) {
 
 describe("filesystem_disk_usage budgets per child, not globally", () => {
   it("does not let one oversized subtree starve its siblings", async () => {
-    // ⚠ THE REGRESSION. Measured live 2026-09-24: with a single shared budget,
+    // THE REGRESSION. Measured live 2026-09-24: with a single shared budget,
     // `overlay2` (48k+ entries) consumed all 60,000 as the SECOND child walked,
     // and every sibling after it returned `entries: 0, truncated: true` —
     // including `volumes`, which really held 231 entries. Zeroes for
@@ -256,7 +256,7 @@ describe("dataset_get keeps hidden datasets hidden, and ENOENT means absent", ()
     const source = readFileSync(resolve(TOOLS, "storage.ts"), "utf8");
     const from = source.indexOf('"dataset_get"');
     const to = source.indexOf('"dataset_zfs_query"');
-    // ⚠ Guard the slice before trusting it. If the two tools were ever
+    // Guard the slice before trusting it. If the two tools were ever
     // reordered in storage.ts, `from > to` yields an EMPTY string and the
     // assertion below would pass on nothing — a silent green on the one test
     // guarding a destructive verification in another repository.
@@ -268,16 +268,16 @@ describe("dataset_get keeps hidden datasets hidden, and ENOENT means absent", ()
   });
 
   it("⚠ CHARM CONTRACT: ENOENT propagates unchanged — it is an absence proof", async () => {
-    // This is not a defensive nicety. sr-charm's dataset-conversion plan uses
-    // `dataset_get` ENOENT as ONE OF THREE independent absence proofs when
-    // verifying `pool.dataset.delete`, specifically below ~1 GB where
-    // pool-space deltas are pure noise (internal/dsconvert/plan.go).
+    // This is not a defensive nicety. A caller verifying that
+    // `pool.dataset.delete` actually destroyed something needs an absence
+    // proof that does not depend on pool-space deltas, which are pure noise
+    // below about 1 GB. ENOENT from this action is that proof.
     //
     // If this action ever answered with a record for something the dataset
-    // namespace reports as gone, charm would report a DESTROYED dataset as
-    // still present, and the operator would conclude a destroy had failed and
-    // act on that. Anything that softens ENOENT here breaks a destructive
-    // verification in another repository.
+    // namespace reports as gone, such a caller would report a DESTROYED
+    // dataset as still present, the operator would conclude a destroy had
+    // failed, and would act on that. Anything that softens ENOENT here breaks
+    // a destructive verification somewhere downstream.
     const reg = buildRegistry(
       client((method) => {
         if (method === "pool.dataset.get_instance") {

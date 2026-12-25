@@ -83,7 +83,7 @@ const readOnly =
 /**
  * The dataset fence, from the environment.
  *
- * ⚠ RESOLVED AND REFUSED HERE, before the preflight and before any MCP
+ * RESOLVED AND REFUSED HERE, before the preflight and before any MCP
  * capability is announced. A fence that is configured but unusable must stop
  * the process rather than run unfenced: a backend registered as the fenced one
  * and serving unfenced is indistinguishable from a working fence to everything
