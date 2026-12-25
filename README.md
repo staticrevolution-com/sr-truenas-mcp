@@ -250,8 +250,8 @@ Two modes:
 
 | | |
 |---|---|
-| `prefix` | `TRUENAS_DATASET_PREFIX=pool/apps/_rehearsal` plus `TRUENAS_DATASET_APPS=sonarr=pool/apps/sonarr,...`, each app paired with the one dataset it may be cloned from. For throwaway clones |
-| `exact` | `TRUENAS_DATASET_ALLOWLIST=pool/apps/sonarr,...`. Permits `snapshot_rollback` and nothing else |
+| `prefix` | `TRUENAS_DATASET_PREFIX=pool/apps/_fenced` plus `TRUENAS_DATASET_APPS=app-a=pool/apps/app-a,...`, each app paired with the one dataset it may be cloned from. For throwaway clones |
+| `exact` | `TRUENAS_DATASET_ALLOWLIST=pool/apps/app-a,...`. Permits `snapshot_rollback` and nothing else |
 
 What it does, in prefix mode:
 
@@ -273,9 +273,15 @@ What it does, in prefix mode:
   the query, because both list filters are optional and absent means
   everything. A list whose rows cannot be attributed to a dataset is withheld
   rather than returned.
-- **Snapshot ids must name exactly one snapshot** — one `@`, and a strict
-  character set. ZFS accepts ranges (`a%b`) and comma lists, either of which
-  lets one id name several snapshots.
+- **Snapshot ids and names must name exactly one snapshot** — one `@`, and a
+  strict character set on both halves. ZFS accepts ranges (`a%b`) and comma
+  lists, either of which lets one id name several snapshots; `@`, `#` and `%`
+  are refused inside a dataset path for the same reason, so a snapshot id
+  cannot be handed to an action that expects a dataset.
+- **`snapshot_list` requires a dataset.** The action treats it as optional, but
+  `limit`/`offset` are applied by the server while the fence filters the page
+  that comes back — so an unscoped query returns a page of the whole pool,
+  narrowed to nothing, and an empty list reads as "there is nothing here".
 - **A fenced process registers no MCP resources.** They hold their own
   middleware calls and so are not reached by the fence; one of them lists
   every dataset on the box.

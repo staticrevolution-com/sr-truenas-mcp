@@ -17,7 +17,7 @@
  * not a change to the ordinary one.
  *
  * Two modes, one implementation:
- *   - `prefix`: rehearsals. Clones live under `<prefix>/<app>`.
+ *   - `prefix`: fenceds. Clones live under `<prefix>/<app>`.
  *   - `exact`:  production restores. Rollback of a named list, nothing else.
  *
  * The whole design is DEFAULT-DENY, in three independent dimensions, so that
@@ -32,6 +32,31 @@
  *   3. FLAGS — the five escape hatches are refused uniformly across every
  *      action, by name, whether or not that action declares one today.
  */
+
+/**
+ * The character set a dataset path component may use.
+ *
+ * ⚠ Deliberately narrower than "anything without a slash". `components()`
+ * previously accepted `@`, `#`, `%`, `,`, spaces and `*`, which meant
+ * `dataset_delete` could be handed `<prefix>/x@snap` — a snapshot id reaching
+ * a dataset action, through a check that was only ever looking for traversal.
+ * ZFS itself reserves `@` (snapshot), `#` (bookmark) and `%` (internal), so
+ * none of them belongs in a dataset name at all.
+ */
+const DATASET_COMPONENT = /^[A-Za-z0-9_][A-Za-z0-9._:-]*$/;
+// ⚠ A LEADING UNDERSCORE IS PERMITTED and a leading "-", "." or ":" is not.
+// An underscore-led component is ordinary in ZFS and is what a set-aside
+// parent is usually called; a leading "-" could be read as a flag by anything
+// downstream that builds a command line, and "." leads toward the traversal
+// forms rejected above. Found by a test: the first version of this pattern
+// required an alphanumeric and refused the very prefix it was written for.
+
+/**
+ * The character set a snapshot name may use — the same shape, and the same
+ * reason: `%` is a RANGE separator and `,` a list separator in ZFS destroy
+ * syntax, so either lets one name stand for several snapshots.
+ */
+const SNAPSHOT_NAME = /^[A-Za-z0-9_][A-Za-z0-9._:-]*$/;
 
 /** The two fence modes. */
 export type FenceMode = "prefix" | "exact";
@@ -73,6 +98,24 @@ export type TargetRule =
 export interface ActionRule {
   /** Every parameter this action may carry. Anything else is refused by name. */
   params: readonly string[];
+  /**
+   * Parameters this action may not be called WITHOUT, on a fenced backend.
+   *
+   * ⚠ Distinct from the handler's own schema, which makes them optional
+   * because unfenced they are. See `snapshot_list` for the only case, and why
+   * an optional filter is unsafe once the answer has to be bounded.
+   */
+  required?: readonly string[];
+  /**
+   * A parameter carrying a SNAPSHOT NAME, to be held to the same pattern as
+   * the snapshot half of an id.
+   *
+   * ⚠ `snapshot_create`'s `name` was unchecked while the identical string
+   * arriving inside an id was validated strictly — so `a%z` was refused on the
+   * way in and permitted on the way out, and the fence would have created the
+   * very name shape it refuses to act on.
+   */
+  snapshotName?: string;
   target: TargetRule;
 }
 
@@ -88,25 +131,27 @@ export interface ActionRule {
  *
  * ⚠ Deliberately absent, and therefore refused: `defer` (`snapshot_delete`),
  * `suspend_vms` and `vmware_sync` (`snapshot_create`). None is needed by a
- * rehearsal, and each is a parameter whose behaviour nothing here bounds.
+ * fenced, and each is a parameter whose behaviour nothing here bounds.
  */
 export const ALLOWED: Record<FenceMode, Record<string, ActionRule>> = {
   prefix: {
-    // G1 — clone a production snapshot into the app's one rehearsal slot.
+    // Clone a production snapshot into the app's one fenced slot.
     snapshot_clone: {
       params: ["id", "dataset_dst"],
       target: { kind: "clone" },
     },
-    // G2 — snapshot the clone, and roll it back, so D4 rehearses Restore.
+    // Snapshot the clone and roll it back, so a caller can exercise its own
+    // restore path against a copy rather than against production.
     snapshot_create: {
       params: ["dataset", "name"],
+      snapshotName: "name",
       target: { kind: "inside", param: "dataset" },
     },
     snapshot_rollback: {
       params: ["id", "confirm", "reason", "confirm_token"],
       target: { kind: "snapshot", param: "id" },
     },
-    // G3 — clean up, in the only order the server permits: the clone's own
+    // Clean up, in the only order the server permits: the clone's own
     // snapshots first (a non-recursive dataset delete refuses a dataset that
     // has one, and `acknowledge_snapshot_destruction` is refused above).
     snapshot_delete: {
@@ -121,19 +166,35 @@ export const ALLOWED: Record<FenceMode, Record<string, ActionRule>> = {
       params: ["id", "confirm", "reason", "confirm_token"],
       target: { kind: "inside", param: "id" },
     },
-    // G5 — the reaper's view. CHILDREN of the prefix only.
+    // The sweeper's view, for finding leftover clones. CHILDREN of the
+    // prefix only.
     dataset_list: {
       params: ["pool"],
       target: { kind: "listing", rows: "dataset" },
     },
     snapshot_list: {
       params: ["dataset", "limit", "offset", "properties"],
+      // ⚠ `dataset` IS REQUIRED HERE, though the handler treats it as
+      // optional. Without it the handler sends `limit`/`offset` to the server
+      // and the page that comes back is the first N snapshots OF THE WHOLE
+      // BOX; the outbound filter then narrows that page to nothing and the
+      // caller reads an empty list as "this dataset has no snapshots". A
+      // reaper believing that leaves clones behind, and a clone holds its
+      // origin snapshot against retention.
+      //
+      // 🔑 Exactly the class of defect this handler's own comment records:
+      // the dataset filter applied client-side while the page was selected
+      // server-side, which "worked" only when the dataset happened to fall
+      // inside the fetched page. Requiring the parameter pushes the filter to
+      // the server, where paging and filtering agree.
+      required: ["dataset"],
       target: { kind: "listing", rows: "snapshot", pin: "dataset" },
     },
   },
   exact: {
-    // D7 — rollback of a listed dataset, and nothing else at all. charm lists
-    // snapshots through a grant it already holds, so this mode has no reads.
+    // Rollback of a listed dataset, and nothing else at all — no reads: a
+    // caller that needs to enumerate snapshots does so through some other
+    // route, so this mode need not offer one.
     snapshot_rollback: {
       params: ["id", "confirm", "reason", "confirm_token"],
       target: { kind: "snapshot", param: "id" },
@@ -164,8 +225,8 @@ export interface FenceRefusal {
  * Split a dataset path into components, or fail.
  *
  * 🔑 MATCHING IS BY COMPONENT, which is the whole reason this function exists
- * rather than a `startsWith`. `data-pool/apps/_rehearsal-x` shares a string
- * prefix with `data-pool/apps/_rehearsal` and is a DIFFERENT dataset, one
+ * rather than a `startsWith`. `pool/apps/_fenced-x` shares a string
+ * prefix with `pool/apps/_fenced` and is a DIFFERENT dataset, one
  * level up from the fence and beside it; a string compare admits it.
  *
  * Rejects what cannot be compared safely: an empty component (`a//b`, a
@@ -177,9 +238,12 @@ export function components(path: unknown): string[] | undefined {
   if (path.includes("\0")) return undefined;
   const parts = path.split("/");
   for (const p of parts) {
+    // Each clause is implied by the charset below; kept because each names a
+    // distinct thing being refused, and a reader should not have to derive
+    // "no traversal" from a regex.
     if (p.length === 0) return undefined;
     if (p === "." || p === "..") return undefined;
-    if (p !== p.trim()) return undefined;
+    if (!DATASET_COMPONENT.test(p)) return undefined;
   }
   return parts;
 }
@@ -190,7 +254,7 @@ export function strictlyUnder(path: string, prefix: string): boolean {
   const base = components(prefix);
   if (!p || !base) return false;
   // Strictly: the prefix itself and its parents are outside the fence. A
-  // rehearsal writes to `<prefix>/<app>`, never to `<prefix>`, and a delete of
+  // fenced writes to `<prefix>/<app>`, never to `<prefix>`, and a delete of
   // the prefix would take every app's slot at once.
   if (p.length <= base.length) return false;
   return base.every((c, i) => p[i] === c);
@@ -216,7 +280,7 @@ export function splitSnapshotId(id: unknown): { dataset: string; snapshot: strin
   const dataset = id.slice(0, at);
   const snapshot = id.slice(at + 1);
   if (!components(dataset)) return undefined;
-  if (!/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(snapshot)) return undefined;
+  if (!SNAPSHOT_NAME.test(snapshot)) return undefined;
   return { dataset, snapshot };
 }
 
@@ -236,6 +300,29 @@ export function splitSnapshotId(id: unknown): { dataset: string; snapshot: strin
 export function parseFence(
   env: Record<string, string | undefined>,
 ): { fence?: Fence; error?: string } {
+  // ⚠ PRESENT-BUT-BLANK IS REFUSED, for all four, and it is not pedantry:
+  // `TRUENAS_DATASET_FENCE=""` is exactly what a failed variable substitution
+  // leaves behind on the fenced registration, and `?.trim()` renders it
+  // identical to "unset" — so the one registration that must be fenced would
+  // come up unfenced, looking configured. The distinction is between "the
+  // operator said nothing" and "the operator said nothing SUCCESSFULLY", and
+  // only the first is safe to read as "no fence".
+  const blank = [
+    "TRUENAS_DATASET_FENCE",
+    "TRUENAS_DATASET_PREFIX",
+    "TRUENAS_DATASET_APPS",
+    "TRUENAS_DATASET_ALLOWLIST",
+  ].filter((k) => env[k] !== undefined && env[k]!.trim() === "");
+  if (blank.length > 0) {
+    return {
+      error:
+        `${blank.join(", ")} ${blank.length > 1 ? "are" : "is"} set but empty. Refusing to start: an ` +
+        `empty value is what a failed substitution looks like, and it is indistinguishable from the ` +
+        `variable being unset — which would run this process with no fence. Give it a value, or ` +
+        `remove it from the environment entirely.`,
+    };
+  }
+
   const rawMode = env.TRUENAS_DATASET_FENCE?.trim();
   const rawPrefix = env.TRUENAS_DATASET_PREFIX?.trim();
   const rawApps = env.TRUENAS_DATASET_APPS?.trim();
@@ -282,8 +369,9 @@ export function parseFence(
     if (!base) {
       return {
         error:
-          `TRUENAS_DATASET_PREFIX="${rawPrefix}" is not a usable dataset path (empty component, ` +
-          `leading or trailing "/", "." or ".."). Refusing to start.`,
+          `TRUENAS_DATASET_PREFIX="${rawPrefix}" is not a usable dataset path. Each component must ` +
+          `be letters, digits, "_", ".", ":" or "-", beginning with a letter, digit or "_"; empty ` +
+          `components, a leading or trailing "/", "." and ".." are refused. Refusing to start.`,
       };
     }
     if (base.length < 2) {
@@ -438,7 +526,12 @@ export function checkCall(
   action: string,
   params: Record<string, unknown>,
 ): FenceRefusal | undefined {
-  const rule = ALLOWED[fence.mode][action];
+  // ⚠ `Object.hasOwn`, not a bare lookup: `ALLOWED[mode]["constructor"]` and
+  // `["toString"]` resolve to functions on Object's prototype, so a plain
+  // truthiness test treats them as rules. It threw rather than admitting
+  // anything — `rule.params` is undefined on a function — but a refusal that
+  // arrives as a crash is not the refusal this is supposed to give.
+  const rule = Object.hasOwn(ALLOWED[fence.mode], action) ? ALLOWED[fence.mode][action] : undefined;
   if (!rule) {
     const allowed = Object.keys(ALLOWED[fence.mode]).join(", ");
     return {
@@ -476,6 +569,33 @@ export function checkCall(
           `because a clone or create call can carry dataset properties — a mountpoint among them ` +
           `would place the copy over a production path, which no dataset check would catch.`,
         code: "fence_parameter_not_allowed",
+      };
+    }
+  }
+
+  if (rule.snapshotName !== undefined) {
+    const name = params[rule.snapshotName];
+    if (typeof name !== "string" || !SNAPSHOT_NAME.test(name)) {
+      return {
+        error:
+          `REFUSED: "${rule.snapshotName}" must be a plain snapshot name — letters, digits, ".", "_", ` +
+          `":" or "-", beginning with a letter, digit or "_". The same pattern is applied to the ` +
+          `snapshot half of an id, for the same reason: "%" is a range separator and "," a list ` +
+          `separator in ZFS, so a name carrying either can later stand for several snapshots.`,
+        code: "fence_snapshot_name_invalid",
+      };
+    }
+  }
+
+  for (const needed of rule.required ?? []) {
+    if (params[needed] === undefined) {
+      return {
+        error:
+          `REFUSED: "${action}" requires "${needed}" on a fenced backend, though the action itself ` +
+          `treats it as optional. Omitting it asks the server for a page of the WHOLE pool, which this ` +
+          `backend would then narrow to nothing — and an empty list is indistinguishable from "there ` +
+          `is nothing here", which is the more dangerous of the two answers. Name the dataset.`,
+        code: "fence_required_parameter_missing",
       };
     }
   }
@@ -562,8 +682,8 @@ export function checkCall(
         };
       }
       // ⚠ EQUALS, never starts-with, and this is the one place the source may
-      // legitimately sit outside the fence: a rehearsal clones FROM production.
-      // `data-pool/apps/sonarr-old@s` shares a string prefix with the paired
+      // legitimately sit outside the fence: a throwaway clones FROM production.
+      // `pool/apps/app-a-old@s` shares a string prefix with the paired
       // source and is a different dataset, so the comparison is on the whole
       // component list.
       if (split.dataset !== source) {
@@ -644,7 +764,9 @@ function rowDataset(row: unknown, rows: "dataset" | "snapshot"): string | undefi
  * the one occasion nobody is watching — an upstream shape change.
  */
 export function filterResult(fence: Fence, action: string, result: unknown): unknown {
-  const rule = ALLOWED[fence.mode][action];
+  const rule = Object.hasOwn(ALLOWED[fence.mode], action)
+    ? ALLOWED[fence.mode][action]
+    : undefined;
   if (!rule || rule.target.kind !== "listing") return result;
 
   const unfilterable = (detail: string): FenceRefusal => ({
@@ -706,6 +828,16 @@ export function assertRulesCoherent(): void {
           throw new Error(
             `fence: ${mode}/${action} lists "${flag}" as permitted, but it is refused uniformly`,
           );
+        }
+      }
+      if (rule.snapshotName !== undefined && !rule.params.includes(rule.snapshotName)) {
+        throw new Error(
+          `fence: ${mode}/${action} validates "${rule.snapshotName}" as a snapshot name, but does not permit it`,
+        );
+      }
+      for (const r of rule.required ?? []) {
+        if (!rule.params.includes(r)) {
+          throw new Error(`fence: ${mode}/${action} requires "${r}", which it does not permit`);
         }
       }
       const t = rule.target;

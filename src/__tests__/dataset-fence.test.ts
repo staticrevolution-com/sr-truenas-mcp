@@ -15,10 +15,9 @@ import {
 } from "../fence.js";
 
 /**
- * The dataset fence — one negative test per rule in §12 of the 2026-12-24
- * plan, plus the two properties the plan asks to be proved rather than
- * asserted: that the fence covers actions added later, and that nothing can
- * go round it.
+ * The dataset fence — one negative test per rule, plus the two properties
+ * worth proving rather than asserting: that the fence covers actions added
+ * later, and that nothing can go round it.
  *
  * ⚠ Asserted through `dispatch()` wherever a caller-visible result matters, so
  * what is checked is what a client sees — a fence refusal must arrive as an
@@ -30,13 +29,13 @@ import {
  * avoid — and it has bitten this repo three times.
  */
 
-const PREFIX = "data-pool/apps/_rehearsal";
+const PREFIX = "pool/apps/_fenced";
 
 function prefixFence(): Fence {
   const r = parseFence({
     TRUENAS_DATASET_FENCE: "prefix",
     TRUENAS_DATASET_PREFIX: PREFIX,
-    TRUENAS_DATASET_APPS: "sonarr=data-pool/apps/sonarr,radarr=data-pool/apps/radarr",
+    TRUENAS_DATASET_APPS: "app-a=pool/apps/app-a,app-b=pool/apps/app-b",
   });
   expect(r.error).toBeUndefined();
   return r.fence!;
@@ -45,7 +44,7 @@ function prefixFence(): Fence {
 function exactFence(): Fence {
   const r = parseFence({
     TRUENAS_DATASET_FENCE: "exact",
-    TRUENAS_DATASET_ALLOWLIST: "data-pool/apps/sonarr,data-pool/apps/radarr",
+    TRUENAS_DATASET_ALLOWLIST: "pool/apps/app-a,pool/apps/app-b",
   });
   expect(r.error).toBeUndefined();
   return r.fence!;
@@ -95,7 +94,7 @@ describe("the allowed-action list is default-deny", () => {
       return { content: [{ type: "text", text: "{}" }] };
     });
 
-    const r = await call(reg, "dataset_get", { id: `${PREFIX}/sonarr` });
+    const r = await call(reg, "dataset_get", { id: `${PREFIX}/app-a` });
 
     expect(r.isError).toBe(true);
     expect(r.structuredContent?.code).toBe("fence_action_not_allowed");
@@ -105,7 +104,7 @@ describe("the allowed-action list is default-deny", () => {
   });
 
   /**
-   * 🔑 THE COVERS-ACTIONS-ADDED-LATER TEST, asked for by omarchy-1.
+   * 🔑 THE COVERS-ACTIONS-ADDED-LATER TEST, asked for by review.
    *
    * Walks every action the real registry registers and asserts a refusal for
    * each one the fence does not allow — so an action added to this server in a
@@ -147,7 +146,7 @@ describe("the allowed-action list is default-deny", () => {
     expect(Object.keys(ALLOWED.exact)).toEqual(["snapshot_rollback"]);
 
     const r = await call(reg, "snapshot_rollback", {
-      id: "data-pool/apps/sonarr@pre",
+      id: "pool/apps/app-a@pre",
       confirm: true,
       reason: "restore",
     });
@@ -163,9 +162,9 @@ describe("the five flags are refused outright", () => {
     const { reg, ran } = setup(prefixFence());
 
     const r = await call(reg, "snapshot_rollback", {
-      id: `${PREFIX}/sonarr@pre`,
+      id: `${PREFIX}/app-a@pre`,
       confirm: true,
-      reason: "rehearsal",
+      reason: "fenced",
       [flag]: true,
     });
 
@@ -181,7 +180,7 @@ describe("the five flags are refused outright", () => {
     // supplies, and a fence whose scope the caller decides is not a fence.
     const { reg } = setup(prefixFence());
     const r = await call(reg, "snapshot_delete", {
-      id: `${PREFIX}/sonarr@pre`,
+      id: `${PREFIX}/app-a@pre`,
       confirm: true,
       recursive: false,
     });
@@ -200,9 +199,9 @@ describe("parameters are allow-listed per action", () => {
     const { reg, ran } = setup(prefixFence());
 
     const r = await call(reg, "snapshot_clone", {
-      id: "data-pool/apps/sonarr@pre",
-      dataset_dst: `${PREFIX}/sonarr`,
-      properties: { mountpoint: "/mnt/data-pool/apps/sonarr" },
+      id: "pool/apps/app-a@pre",
+      dataset_dst: `${PREFIX}/app-a`,
+      properties: { mountpoint: "/mnt/pool/apps/app-a" },
     });
 
     expect(r.isError).toBe(true);
@@ -217,19 +216,33 @@ describe("parameters are allow-listed per action", () => {
     // to the handler — which is what makes a parameter added LATER refused.
     const { reg } = setup(prefixFence());
     const r = await call(reg, "snapshot_delete", {
-      id: `${PREFIX}/sonarr@pre`,
+      id: `${PREFIX}/app-a@pre`,
       confirm: true,
       defer: true,
     });
     expect(r.structuredContent?.code).toBe("fence_parameter_not_allowed");
   });
 
+  it.each(["a%z", "a,b", "a@b", "a/b", "-a", "a b"])(
+    "refuses the snapshot name %s on snapshot_create",
+    async (name) => {
+      // ⚠ The name was unchecked, while the same string arriving inside a
+      // snapshot ID was strictly validated — so the identical hazard was
+      // refused on the way in and permitted on the way out.
+      const { reg, ran } = setup(prefixFence());
+      const r = await call(reg, "snapshot_create", { dataset: `${PREFIX}/app-a`, name });
+      expect(r.isError).toBe(true);
+      expect(r.structuredContent?.code).toBe("fence_snapshot_name_invalid");
+      expect(ran).toEqual([]);
+    },
+  );
+
   it("permits confirm and reason, or a tier 1 action is unsatisfiable", async () => {
     const { reg, ran } = setup(prefixFence());
     const r = await call(reg, "snapshot_rollback", {
-      id: `${PREFIX}/sonarr@pre`,
+      id: `${PREFIX}/app-a@pre`,
       confirm: true,
-      reason: "rehearsal",
+      reason: "fenced",
     });
     expect(r.isError).toBeUndefined();
     expect(ran).toEqual(["snapshot_rollback"]);
@@ -242,8 +255,8 @@ describe("snapshot_clone pins the destination and the source", () => {
   it("admits the paired source cloned into the app's own slot", async () => {
     const { reg, ran } = setup(prefixFence());
     const r = await call(reg, "snapshot_clone", {
-      id: "data-pool/apps/sonarr@pre",
-      dataset_dst: `${PREFIX}/sonarr`,
+      id: "pool/apps/app-a@pre",
+      dataset_dst: `${PREFIX}/app-a`,
     });
     expect(r.isError).toBeUndefined();
     expect(ran).toEqual(["snapshot_clone"]);
@@ -252,15 +265,15 @@ describe("snapshot_clone pins the destination and the source", () => {
   it("refuses a destination deeper than one component below the prefix", async () => {
     const { reg } = setup(prefixFence());
     const r = await call(reg, "snapshot_clone", {
-      id: "data-pool/apps/sonarr@pre",
-      dataset_dst: `${PREFIX}/sonarr/inner`,
+      id: "pool/apps/app-a@pre",
+      dataset_dst: `${PREFIX}/app-a/inner`,
     });
     expect(r.structuredContent?.code).toBe("fence_dataset_outside");
   });
 
   it("refuses a deeper destination whose LAST component is a listed app", async () => {
     // ⚠ THIS is the depth test that discriminates, and the one above is not.
-    // With the depth check removed, `<prefix>/sonarr/inner` is still refused —
+    // With the depth check removed, `<prefix>/app-a/inner` is still refused —
     // by the app lookup, because "inner" is not a listed app — so that test
     // passes for a reason other than the rule it names. Found by mutation:
     // removing the depth check failed NOTHING until this case existed.
@@ -270,8 +283,8 @@ describe("snapshot_clone pins the destination and the source", () => {
     // clone two levels down, inside another app's slot.
     const { reg, ran } = setup(prefixFence());
     const r = await call(reg, "snapshot_clone", {
-      id: "data-pool/apps/sonarr@pre",
-      dataset_dst: `${PREFIX}/radarr/sonarr`,
+      id: "pool/apps/app-a@pre",
+      dataset_dst: `${PREFIX}/app-b/app-a`,
     });
     expect(r.structuredContent?.code).toBe("fence_dataset_outside");
     expect(ran).toEqual([]);
@@ -286,8 +299,8 @@ describe("snapshot_clone pins the destination and the source", () => {
     // and the wrong place.
     const { reg, ran } = setup(prefixFence());
     const r = await call(reg, "snapshot_clone", {
-      id: "data-pool/apps/sonarr@pre",
-      dataset_dst: "data-pool/apps/elsewhere/sonarr",
+      id: "pool/apps/app-a@pre",
+      dataset_dst: "pool/apps/elsewhere/app-a",
     });
     expect(r.structuredContent?.code).toBe("fence_dataset_outside");
     expect(ran).toEqual([]);
@@ -296,7 +309,7 @@ describe("snapshot_clone pins the destination and the source", () => {
   it("refuses the prefix itself as a destination", async () => {
     const { reg } = setup(prefixFence());
     const r = await call(reg, "snapshot_clone", {
-      id: "data-pool/apps/sonarr@pre",
+      id: "pool/apps/app-a@pre",
       dataset_dst: PREFIX,
     });
     expect(r.structuredContent?.code).toBe("fence_dataset_outside");
@@ -305,7 +318,7 @@ describe("snapshot_clone pins the destination and the source", () => {
   it("refuses an unlisted app as the destination slot", async () => {
     const { reg } = setup(prefixFence());
     const r = await call(reg, "snapshot_clone", {
-      id: "data-pool/apps/sonarr@pre",
+      id: "pool/apps/app-a@pre",
       dataset_dst: `${PREFIX}/plex`,
     });
     expect(r.structuredContent?.code).toBe("fence_dataset_outside");
@@ -313,25 +326,25 @@ describe("snapshot_clone pins the destination and the source", () => {
   });
 
   it("refuses a production source that is not this app's pair", async () => {
-    // 🔑 The pairing. `radarr`'s snapshot into `sonarr`'s slot names two
+    // 🔑 The pairing. `app-b`'s snapshot into `app-a`'s slot names two
     // datasets that are each individually permitted, and the call is still
     // wrong: the fence is on the PAIR.
     const { reg, ran } = setup(prefixFence());
     const r = await call(reg, "snapshot_clone", {
-      id: "data-pool/apps/radarr@pre",
-      dataset_dst: `${PREFIX}/sonarr`,
+      id: "pool/apps/app-b@pre",
+      dataset_dst: `${PREFIX}/app-a`,
     });
     expect(r.structuredContent?.code).toBe("fence_dataset_outside");
     expect(ran).toEqual([]);
   });
 
   it("refuses a source that merely starts with the paired dataset's name", async () => {
-    // ⚠ EQUALS, not starts-with. `sonarr-old` shares a string prefix with
-    // `sonarr` and is a different dataset; a `startsWith` admits it.
+    // ⚠ EQUALS, not starts-with. `app-a-old` shares a string prefix with
+    // `app-a` and is a different dataset; a `startsWith` admits it.
     const { reg } = setup(prefixFence());
     const r = await call(reg, "snapshot_clone", {
-      id: "data-pool/apps/sonarr-old@pre",
-      dataset_dst: `${PREFIX}/sonarr`,
+      id: "pool/apps/app-a-old@pre",
+      dataset_dst: `${PREFIX}/app-a`,
     });
     expect(r.structuredContent?.code).toBe("fence_dataset_outside");
   });
@@ -341,8 +354,8 @@ describe("snapshot_clone pins the destination and the source", () => {
     // not merely start with it.
     const { reg } = setup(prefixFence());
     const r = await call(reg, "snapshot_clone", {
-      id: "data-pool/apps/sonarr/config@pre",
-      dataset_dst: `${PREFIX}/sonarr`,
+      id: "pool/apps/app-a/config@pre",
+      dataset_dst: `${PREFIX}/app-a`,
     });
     expect(r.structuredContent?.code).toBe("fence_dataset_outside");
   });
@@ -354,10 +367,10 @@ describe("write actions must target something inside the fence", () => {
   it("refuses a production dataset for every allowed write except clone", async () => {
     const { reg, ran } = setup(prefixFence());
     const cases: Array<[string, Record<string, unknown>]> = [
-      ["snapshot_create", { dataset: "data-pool/apps/sonarr", name: "x" }],
-      ["snapshot_rollback", { id: "data-pool/apps/sonarr@pre", confirm: true, reason: "r" }],
-      ["snapshot_delete", { id: "data-pool/apps/sonarr@pre", confirm: true }],
-      ["dataset_delete", { id: "data-pool/apps/sonarr", confirm: true }],
+      ["snapshot_create", { dataset: "pool/apps/app-a", name: "x" }],
+      ["snapshot_rollback", { id: "pool/apps/app-a@pre", confirm: true, reason: "r" }],
+      ["snapshot_delete", { id: "pool/apps/app-a@pre", confirm: true }],
+      ["dataset_delete", { id: "pool/apps/app-a", confirm: true }],
     ];
     for (const [action, params] of cases) {
       const r = await call(reg, action, params);
@@ -370,7 +383,7 @@ describe("write actions must target something inside the fence", () => {
 
   it("refuses the prefix itself and its parents as a target", async () => {
     const { reg } = setup(prefixFence());
-    for (const id of [PREFIX, "data-pool/apps", "data-pool"]) {
+    for (const id of [PREFIX, "pool/apps", "pool"]) {
       const r = await call(reg, "dataset_delete", { id, confirm: true });
       expect(r.structuredContent?.code, `${id} was admitted`).toBe("fence_dataset_outside");
     }
@@ -379,7 +392,7 @@ describe("write actions must target something inside the fence", () => {
   it("refuses a sibling whose name merely extends the prefix", async () => {
     const { reg } = setup(prefixFence());
     const r = await call(reg, "dataset_delete", {
-      id: "data-pool/apps/_rehearsal-x",
+      id: "pool/apps/_fenced-x",
       confirm: true,
     });
     expect(r.structuredContent?.code).toBe("fence_dataset_outside");
@@ -388,7 +401,7 @@ describe("write actions must target something inside the fence", () => {
   it("refuses a traversal that resolves inside", async () => {
     const { reg } = setup(prefixFence());
     const r = await call(reg, "dataset_delete", {
-      id: `${PREFIX}/../sonarr`,
+      id: `${PREFIX}/../app-a`,
       confirm: true,
     });
     expect(r.structuredContent?.code).toBe("fence_dataset_outside");
@@ -399,11 +412,11 @@ describe("write actions must target something inside the fence", () => {
 
 describe("snapshot ids are strict", () => {
   it.each([
-    ["a range", `${PREFIX}/sonarr@a%z`],
-    ["a comma list", `${PREFIX}/sonarr@a,b`],
-    ["two @ signs", `${PREFIX}/sonarr@a@b`],
-    ["no @ at all", `${PREFIX}/sonarr`],
-    ["an empty snapshot name", `${PREFIX}/sonarr@`],
+    ["a range", `${PREFIX}/app-a@a%z`],
+    ["a comma list", `${PREFIX}/app-a@a,b`],
+    ["two @ signs", `${PREFIX}/app-a@a@b`],
+    ["no @ at all", `${PREFIX}/app-a`],
+    ["an empty snapshot name", `${PREFIX}/app-a@`],
   ])("refuses %s", async (_label, id) => {
     const { reg, ran } = setup(prefixFence());
     const r = await call(reg, "snapshot_delete", { id, confirm: true });
@@ -412,22 +425,42 @@ describe("snapshot ids are strict", () => {
     expect(ran).toEqual([]);
   });
 
-  it("parses the dataset from the FIRST @, so a second cannot move the fence", () => {
-    // 🔑 Why "exactly one @" is its own rule. Splitting on the LAST "@" — the
-    // other plausible reading — makes `<prefix>/sonarr@a@b` parse as dataset
-    // `<prefix>/sonarr@a`, which passes the component check (nothing forbids
-    // "@" inside a component) and so lands INSIDE the fence while naming a
-    // dataset that does not exist. The two readings disagree about which
-    // dataset is being fenced, which is why the ambiguity is refused rather
-    // than resolved.
-    expect(splitSnapshotId(`${PREFIX}/sonarr@a@b`)).toBeUndefined();
-    expect(components(`${PREFIX}/sonarr@a`)).toBeDefined();
-    expect(strictlyUnder(`${PREFIX}/sonarr@a`, PREFIX)).toBe(true);
+  it("parses the dataset from the FIRST @, and refuses an @ in a dataset component", () => {
+    // 🔑 Two independent guards, and worth keeping both.
+    //
+    // Splitting on the LAST "@" — the other plausible reading — makes
+    // `<prefix>/app-a@a@b` parse as dataset `<prefix>/app-a@a`. The two
+    // readings disagree about which dataset is being fenced, so the ambiguity
+    // is refused rather than resolved.
+    expect(splitSnapshotId(`${PREFIX}/app-a@a@b`)).toBeUndefined();
+
+    // ⚠ And separately, "@" is now refused inside a dataset component at all.
+    // An earlier version of this test asserted the opposite as its premise —
+    // that nothing forbade it — which was true and was itself the defect:
+    // `dataset_delete` could be handed `<prefix>/x@snap`, a snapshot id
+    // reaching a dataset action through a check only looking for traversal.
+    expect(components(`${PREFIX}/app-a@a`)).toBeUndefined();
+    expect(strictlyUnder(`${PREFIX}/app-a@a`, PREFIX)).toBe(false);
   });
 
+  it.each(["@", "#", "%", ",", " ", "*"])(
+    "refuses %s inside a dataset path given to a dataset action",
+    async (ch) => {
+      const { reg, ran } = setup(prefixFence());
+      const r = await call(reg, "dataset_delete", {
+        id: `${PREFIX}/x${ch}snap`,
+        confirm: true,
+        reason: "r",
+      });
+      expect(r.isError).toBe(true);
+      expect(r.structuredContent?.code).toBe("fence_dataset_outside");
+      expect(ran).toEqual([]);
+    },
+  );
+
   it("admits an ordinary snapshot name", () => {
-    expect(splitSnapshotId("data-pool/apps/x@pre-deploy_2026.12.24:1")).toEqual({
-      dataset: "data-pool/apps/x",
+    expect(splitSnapshotId("pool/apps/x@pre-deploy_2026.12.24:1")).toEqual({
+      dataset: "pool/apps/x",
       snapshot: "pre-deploy_2026.12.24:1",
     });
   });
@@ -437,11 +470,11 @@ describe("snapshot ids are strict", () => {
 
 describe("lists return nothing from outside the fence", () => {
   const datasets = [
-    { name: "data-pool/apps/sonarr" },
-    { name: "data-pool/apps/_rehearsal" },
-    { name: "data-pool/apps/_rehearsal-x" },
-    { name: `${PREFIX}/sonarr` },
-    { name: `${PREFIX}/radarr` },
+    { name: "pool/apps/app-a" },
+    { name: "pool/apps/_fenced" },
+    { name: "pool/apps/_fenced-x" },
+    { name: `${PREFIX}/app-a` },
+    { name: `${PREFIX}/app-b` },
   ];
 
   it("drops every dataset row outside the fence, keeping children only", async () => {
@@ -453,21 +486,56 @@ describe("lists return nothing from outside the fence", () => {
     const r = await call(reg, "dataset_list", {});
     const rows = JSON.parse(r.content[0].text) as Array<{ name: string }>;
 
-    expect(rows.map((d) => d.name)).toEqual([`${PREFIX}/sonarr`, `${PREFIX}/radarr`]);
+    expect(rows.map((d) => d.name)).toEqual([`${PREFIX}/app-a`, `${PREFIX}/app-b`]);
     // The prefix node itself is not a child, and the sibling is not inside.
     expect(rows.map((d) => d.name)).not.toContain(PREFIX);
-    expect(rows.map((d) => d.name)).not.toContain("data-pool/apps/_rehearsal-x");
+    expect(rows.map((d) => d.name)).not.toContain("pool/apps/_fenced-x");
   });
 
   it("drops snapshot rows outside the fence, by dataset and by id", async () => {
     const { reg } = setup(prefixFence(), [
-      { id: "data-pool/apps/sonarr@pre", dataset: "data-pool/apps/sonarr" },
-      { id: `${PREFIX}/sonarr@pre`, dataset: `${PREFIX}/sonarr` },
-      { id: `${PREFIX}/radarr@pre` }, // no `dataset` field — derived from `id`
+      { id: "pool/apps/app-a@pre", dataset: "pool/apps/app-a" },
+      { id: `${PREFIX}/app-a@pre`, dataset: `${PREFIX}/app-a` },
+      { id: `${PREFIX}/app-b@pre` }, // no `dataset` field — derived from `id`
     ]);
-    const r = await call(reg, "snapshot_list", {});
+    const r = await call(reg, "snapshot_list", { dataset: `${PREFIX}/app-a` });
     const rows = JSON.parse(r.content[0].text) as Array<{ id: string }>;
-    expect(rows.map((s) => s.id)).toEqual([`${PREFIX}/sonarr@pre`, `${PREFIX}/radarr@pre`]);
+    expect(rows.map((s) => s.id)).toEqual([`${PREFIX}/app-a@pre`, `${PREFIX}/app-b@pre`]);
+  });
+
+  it("requires a dataset for snapshot_list, so paging cannot hide the answer", async () => {
+    /**
+     * 🔑 THE PAGING DEFECT. `limit` and `offset` go to the SERVER; the
+     * outbound filter runs on the page that comes back. So `limit: 50` with no
+     * dataset asks for the first 50 snapshots of the whole pool, the filter
+     * narrows that page to nothing, and the caller reads an empty list as
+     * "this dataset has no snapshots" — on which a sweeper leaves clones
+     * behind, and a clone holds its origin snapshot against retention.
+     *
+     * ⚠ Exactly the class of bug this handler's own comment records: the
+     * dataset filter applied client-side while the page was chosen
+     * server-side, which "worked" only when the dataset fell inside the page.
+     * Requiring the parameter pushes the filter to the server, where paging
+     * and filtering agree.
+     *
+     * The rows below are the discriminating case: every row inside the fence
+     * sits AFTER the rows outside it, so a first page would contain none of
+     * them.
+     */
+    const firstPageAllOutside = [
+      { id: "pool/apps/app-a@s1", dataset: "pool/apps/app-a" },
+      { id: "pool/apps/app-b@s1", dataset: "pool/apps/app-b" },
+      { id: `${PREFIX}/app-a@s1`, dataset: `${PREFIX}/app-a` },
+    ];
+    const { reg, ran } = setup(prefixFence(), firstPageAllOutside);
+
+    const r = await call(reg, "snapshot_list", { limit: 2 });
+
+    expect(r.isError).toBe(true);
+    expect(r.structuredContent?.code).toBe("fence_required_parameter_missing");
+    // ⚠ Refused, not answered: the handler never ran, so there is no page to
+    // misread. Answering this call at all is the defect, whatever it returns.
+    expect(ran).toEqual([]);
   });
 
   it("refuses a list query aimed outside rather than answering it empty", async () => {
@@ -475,7 +543,7 @@ describe("lists return nothing from outside the fence", () => {
     // doing nothing. A query outside the fence is a different fact and gets a
     // different answer.
     const { reg } = setup(prefixFence(), datasets);
-    const r = await call(reg, "snapshot_list", { dataset: "data-pool/apps/sonarr" });
+    const r = await call(reg, "snapshot_list", { dataset: "pool/apps/app-a" });
     expect(r.isError).toBe(true);
     expect(r.structuredContent?.code).toBe("fence_dataset_outside");
   });
@@ -524,14 +592,14 @@ describe("the fence fails closed at boot", () => {
     ],
     [
       "an unpaired app",
-      { TRUENAS_DATASET_FENCE: "prefix", TRUENAS_DATASET_PREFIX: PREFIX, TRUENAS_DATASET_APPS: "sonarr" },
+      { TRUENAS_DATASET_FENCE: "prefix", TRUENAS_DATASET_PREFIX: PREFIX, TRUENAS_DATASET_APPS: "app-a" },
     ],
     [
       "a duplicate app",
       {
         TRUENAS_DATASET_FENCE: "prefix",
         TRUENAS_DATASET_PREFIX: PREFIX,
-        TRUENAS_DATASET_APPS: "sonarr=p/a,sonarr=p/b",
+        TRUENAS_DATASET_APPS: "app-a=p/a,app-a=p/b",
       },
     ],
     [
@@ -539,7 +607,7 @@ describe("the fence fails closed at boot", () => {
       {
         TRUENAS_DATASET_FENCE: "prefix",
         TRUENAS_DATASET_PREFIX: PREFIX,
-        TRUENAS_DATASET_APPS: "sonarr=p/a,radarr=p/a",
+        TRUENAS_DATASET_APPS: "app-a=p/a,app-b=p/a",
       },
     ],
     [
@@ -552,13 +620,13 @@ describe("the fence fails closed at boot", () => {
     ],
     [
       "a pool-root prefix",
-      { TRUENAS_DATASET_FENCE: "prefix", TRUENAS_DATASET_PREFIX: "data-pool", TRUENAS_DATASET_APPS: "a=p/q" },
+      { TRUENAS_DATASET_FENCE: "prefix", TRUENAS_DATASET_PREFIX: "pool", TRUENAS_DATASET_APPS: "a=p/q" },
     ],
     [
       "a malformed prefix",
       {
         TRUENAS_DATASET_FENCE: "prefix",
-        TRUENAS_DATASET_PREFIX: "data-pool//_rehearsal",
+        TRUENAS_DATASET_PREFIX: "pool//_fenced",
         TRUENAS_DATASET_APPS: "a=p/q",
       },
     ],
@@ -566,7 +634,7 @@ describe("the fence fails closed at boot", () => {
     ["an empty allowlist", { TRUENAS_DATASET_FENCE: "exact", TRUENAS_DATASET_ALLOWLIST: " , " }],
     [
       "a pool root on the allowlist",
-      { TRUENAS_DATASET_FENCE: "exact", TRUENAS_DATASET_ALLOWLIST: "data-pool" },
+      { TRUENAS_DATASET_FENCE: "exact", TRUENAS_DATASET_ALLOWLIST: "pool" },
     ],
     [
       "prefix data in exact mode",
@@ -591,6 +659,41 @@ describe("the fence fails closed at boot", () => {
     expect(r.error).toBeTruthy();
   });
 
+  it.each([
+    ["the mode", "TRUENAS_DATASET_FENCE"],
+    ["the prefix", "TRUENAS_DATASET_PREFIX"],
+    ["the app list", "TRUENAS_DATASET_APPS"],
+    ["the allowlist", "TRUENAS_DATASET_ALLOWLIST"],
+  ])("refuses to start when %s is present but blank", (_label, key) => {
+    // ⚠ `TRUENAS_DATASET_FENCE=""` is what a FAILED SUBSTITUTION leaves on the
+    // fenced registration, and trimming makes it identical to "unset" — so the
+    // one process that must be fenced would come up unfenced while looking
+    // configured. "The operator said nothing" and "the operator said nothing
+    // successfully" are different facts, and only the first is safe to read as
+    // "no fence".
+    const env: Record<string, string | undefined> = {
+      TRUENAS_DATASET_FENCE: "prefix",
+      TRUENAS_DATASET_PREFIX: PREFIX,
+      TRUENAS_DATASET_APPS: "app-a=pool/apps/app-a",
+    };
+    env[key] = "";
+    const r = parseFence(env);
+    expect(r.fence).toBeUndefined();
+    expect(r.error).toContain(key);
+  });
+
+  it("refuses a blank mode with nothing else set — the whole-substitution failure", () => {
+    // ⚠ THE CASE THE OTHER BLANK TESTS DO NOT COVER, and mutation showed it:
+    // with the blank check removed, three of those four still fail through
+    // some other error, because they set the remaining variables and trip the
+    // stray-data or missing-data checks instead. This one sets nothing else —
+    // every variable failed to substitute — so the blank check is the only
+    // thing standing between it and a process that runs unfenced.
+    const r = parseFence({ TRUENAS_DATASET_FENCE: "" });
+    expect(r.fence).toBeUndefined();
+    expect(r.error).toBeTruthy();
+  });
+
   it("refuses a prefix set with the mode forgotten, rather than running unfenced", () => {
     // 🔑 THE CASE THAT MATTERS MOST. To whoever set it, the fence is on. With
     // no check, the process runs with no fence at all — honouring the typo
@@ -599,6 +702,22 @@ describe("the fence fails closed at boot", () => {
     expect(r.fence).toBeUndefined();
     expect(r.error).toContain("TRUENAS_DATASET_FENCE");
   });
+
+  it.each(["constructor", "toString", "hasOwnProperty", "__proto__"])(
+    "refuses the prototype-shaped action name %s",
+    async (name) => {
+      // ⚠ `ALLOWED[mode]["constructor"]` resolves to a function on Object's
+      // prototype, so a bare truthiness test treats it as a rule. It threw
+      // rather than admitting anything — `rule.params` is undefined on a
+      // function — but a refusal arriving as a crash is not the refusal this
+      // is meant to give, and a crash is a far worse thing to hand a caller
+      // than a coded refusal.
+      const { reg } = setup(prefixFence());
+      const r = await call(reg, name, { id: `${PREFIX}/app-a` });
+      expect(r.isError).toBe(true);
+      expect(r.structuredContent?.code).toBe("fence_action_not_allowed");
+    },
+  );
 
   it("holds the rule tables coherent", () => {
     // Also asserted at boot in `cli.ts`: an allowed action whose dataset rule
@@ -611,29 +730,29 @@ describe("the fence fails closed at boot", () => {
 
 describe("matching is by path component", () => {
   it.each([
-    [`${PREFIX}/sonarr`, true],
-    [`${PREFIX}/sonarr/deeper`, true],
+    [`${PREFIX}/app-a`, true],
+    [`${PREFIX}/app-a/deeper`, true],
     [PREFIX, false],
-    ["data-pool/apps", false],
-    ["data-pool/apps/_rehearsal-x", false],
-    [`${PREFIX}/../sonarr`, false],
-    [`${PREFIX}//sonarr`, false],
-    [`/${PREFIX}/sonarr`, false],
-    [`${PREFIX}/sonarr/`, false],
+    ["pool/apps", false],
+    ["pool/apps/_fenced-x", false],
+    [`${PREFIX}/../app-a`, false],
+    [`${PREFIX}//app-a`, false],
+    [`/${PREFIX}/app-a`, false],
+    [`${PREFIX}/app-a/`, false],
   ])("strictlyUnder(%s) is %s", (path, expected) => {
     expect(strictlyUnder(path, PREFIX)).toBe(expected);
   });
 
   it("rejects a path carrying a null byte", () => {
-    expect(components("data-pool/apps/\0x")).toBeUndefined();
+    expect(components("pool/apps/\0x")).toBeUndefined();
   });
 });
 
-// ── The two-call handshake, for charm ────────────────────────────────────────
+// ── The two-call handshake, for an automated caller ────────────────────────────────────────
 
 describe("the tier 1 handshake survives a fresh process per call", () => {
   /**
-   * 🔑 ASKED FOR BY omarchy-1, and the answer is that it works — because the
+   * 🔑 ASKED FOR BY review, and the answer is that it works — because the
    * handshake carries NO server-side state. `confirm` and `reason` are
    * ordinary parameters, so a backend that starts a fresh process per client
    * session loses nothing between the warning call and the executing one.
@@ -641,11 +760,11 @@ describe("the tier 1 handshake survives a fresh process per call", () => {
    * ⚠ The thing that WOULD NOT survive is a `confirm_token`: the signing key
    * is random per process and never persisted, deliberately. A token is a
    * correctness aid, not an authorisation control, and omitting it is always
-   * permitted — so charm sends `id`, `confirm` and `reason` and nothing else.
+   * permitted — so an automated caller sends `id`, `confirm` and `reason` and nothing else.
    */
   it("warns without confirm, and executes on a second call carrying confirm and reason alone", async () => {
     const warnReg = setup(prefixFence());
-    const first = await call(warnReg.reg, "snapshot_rollback", { id: `${PREFIX}/sonarr@pre` });
+    const first = await call(warnReg.reg, "snapshot_rollback", { id: `${PREFIX}/app-a@pre` });
     expect(first.isError).toBeUndefined();
     expect(warnReg.ran).toEqual([]); // nothing ran: this is the warning
 
@@ -653,9 +772,9 @@ describe("the tier 1 handshake survives a fresh process per call", () => {
     // the first call at all.
     const execReg = setup(prefixFence());
     const second = await call(execReg.reg, "snapshot_rollback", {
-      id: `${PREFIX}/sonarr@pre`,
+      id: `${PREFIX}/app-a@pre`,
       confirm: true,
-      reason: "rehearsal",
+      reason: "fenced",
     });
     expect(second.isError).toBeUndefined();
     expect(execReg.ran).toEqual(["snapshot_rollback"]);

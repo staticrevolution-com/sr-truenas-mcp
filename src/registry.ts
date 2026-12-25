@@ -646,7 +646,6 @@ export class ToolRegistry {
     ].join("\n");
   }
 
-  /** Execute an action with safety tier enforcement and parameter validation */
   /**
    * Narrow a list action's rows to the fence, if there is one.
    *
@@ -668,6 +667,7 @@ export class ToolRegistry {
     return fenceFilterResult(this.fence, action, result);
   }
 
+  /** Execute an action with safety tier enforcement and parameter validation */
   async execute(
     category: string,
     action: string,
