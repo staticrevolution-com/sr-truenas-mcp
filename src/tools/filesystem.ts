@@ -13,8 +13,9 @@ import { validateTrueNASPath, parseFileMode } from "../validation.js";
  * password, so passing that message through would put file content — possibly a
  * credential — into a refusal, a log and a transcript.
  *
- * So nothing from the message is reused. The byte offset is extracted if V8
- * reported one and the line and column are counted here; when it reported none,
+ * So nothing from the message is reused. The offset is extracted if V8 reported
+ * one — as a count of UTF-16 code units, which is what V8 counts — and the line
+ * and column are counted here; when it reported none,
  * the refusal says only that the document does not parse. A position is enough
  * to find the mistake in a file the caller already has.
  */
@@ -27,7 +28,11 @@ function jsonErrorLocation(err: unknown, text: string): string {
   const before = text.slice(0, offset);
   const line = before.split("\n").length;
   const column = offset - (before.lastIndexOf("\n") + 1) + 1;
-  return `the content is not valid JSON (line ${line}, column ${column}, byte offset ${offset})`;
+  // ⚠ "character", not "byte": the position V8 reports counts UTF-16 code
+  // units, so it diverges from the byte offset in any file with accents or
+  // emoji. Measured: a document of five accented characters reports position 12
+  // where its UTF-8 length is 18.
+  return `the content is not valid JSON (line ${line}, column ${column}, character offset ${offset})`;
 }
 import {
   parseEpochSeconds,

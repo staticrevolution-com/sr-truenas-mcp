@@ -5,6 +5,86 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] — 2026-12-27
+
+Three changes tighten what the server accepts and what it will do. Each
+refuses something an earlier version accepted, which is why this is a major
+release; each is listed with what to do instead.
+
+### Changed
+
+- **Read-only mode now withholds everything that changes anything.** It
+  previously dropped tiers 1 and 2 and registered all of tier 3 — and tier 3 is
+  not a read-only surface: 48 of its actions call a middleware method that
+  changes something, among them stopping and upgrading an app, updating a
+  dataset, creating a snapshot or a virtual machine, starting a scrub, sending
+  mail, and deleting a static route or an NTP server. The tool also advertised
+  `readOnlyHint: true` and told callers that only non-destructive actions were
+  registered, which was not true of those 48. Actions are now classified by what
+  the method they call actually does, and read-only registers an action only
+  when it is tier 3 *and* classified as a read. An action absent from the
+  classification counts as a write and is withheld until it is classified.
+
+  If you used read-only mode to perform one of those 48, run without the flag
+  and let the tier gates do their work. Unqualified mode is unaffected.
+
+- **An action that changes something refuses a parameter it does not declare.**
+  Earlier versions accepted an undeclared parameter, discarded it, and carried
+  on — silently on a read, and on a write as though the parameter had been
+  applied. A misspelled `append` on a file write overwrote the file and reported
+  success. The refusal arrives before anything reaches the middleware and before
+  the confirmation step, so nobody is asked to approve a call that would be
+  refused anyway, and it names both the parameters it rejected and the ones the
+  action accepts. It carries `isError: true` and the code `unknown_parameter`.
+  Actions that declare no parameters are covered too; an empty schema used to
+  skip the check entirely.
+
+  Refused writes are logged at `warn`, with the parameter names only — values
+  are never logged, and the names, which come from the caller, are bounded
+  before being echoed.
+
+- **A read that is given an undeclared parameter now says so.** The result
+  gains a final text block naming the ignored parameters and the ones the action
+  accepts. The handler's own payload stays in the first block and still parses,
+  so a caller reading `content[0]` is unaffected; a caller that concatenates
+  every block will see the note. It appears only when a parameter was actually
+  ignored. Reads are not refused — a stray parameter cannot damage a read — but
+  a misspelled filter on a list action returns everything and looks exactly like
+  the filtered answer, so the caller is told rather than left to assume.
+
+- **A file write's `mode` must be three or four octal digits.** It was parsed
+  with `parseInt(mode, 8)`, which stops at the first invalid digit and returns
+  what it has, so `"649"` was applied as `0o64` — a narrower permission than
+  anything asked for, with nothing reported — and `"0755xyz"` as `0o755`. A
+  range check cannot catch either, because the truncated value is in range. All
+  three actions taking a mode now validate it; two of them previously did not
+  validate it at all.
+
+- **A write to a `.json` path must contain parseable JSON.** Checked on the
+  decoded bytes, so base64 content is checked too. There is no way to delete a
+  file through this server, so a config file written as unparseable JSON cannot
+  be taken back: the unit of cleanup is the whole dataset, and the service
+  reading it fails at its next start rather than at write time. The check is
+  skipped on `append`, where a fragment is not expected to parse on its own, and
+  on a new `force` flag for a deliberately partial or non-JSON file. The refusal
+  reports the line, column and character offset and nothing from the document
+  itself.
+
+### Security
+
+- Dependency advisories cleared: `vite` to 7.3.8, `tar` to 8.2.2 (through
+  `@yao-pkg/pkg` 6.27.0), `unzipper` to 0.12.5, `hono` to 4.13.28 and `semver`
+  to 7.8.6. None of the five reaches the shipped artifact — they are build and
+  test tooling — so the exposure was to this repository's own build rather than
+  to anything a deployment runs.
+
+### Documentation
+
+- The installation guide no longer quotes a test count, and no longer presents
+  the container image as something any reader can pull: an unauthenticated pull
+  is rejected, so the guide leads with the published binary and names a local
+  `docker build`. The releases are public; the image is not.
+
 ## [1.9.0] — 2026-12-24
 
 ### Changed

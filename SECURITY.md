@@ -95,8 +95,8 @@ without a coordination window.
 
 | Version | Supported |
 |---|---|
-| **1.9.x** | Yes — actively maintained |
-| 1.1.x – 1.8.x | No — superseded; fixes only if trivially backportable |
+| **2.0.x** | Yes — actively maintained |
+| 1.1.x – 1.9.x | No — superseded; fixes only if trivially backportable |
 | 1.0.0 | No — end of life |
 | 1.0.1 | **Withdrawn** — never use; superseded by 1.1.1 |
 | < 1.0 | No — pre-release |
