@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
+import { z } from "zod";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -75,7 +76,7 @@ function binderFor(state: () => FingerprintState, covered = [TIER1]): StateBinde
 
 function registryWith(binder: StateBinder | undefined, onCall: (name: string) => void = () => {}) {
   const registry = new ToolRegistry(binder ? { stateBinder: binder } : {});
-  registry.tool(TIER1, "Delete a dataset", {}, async () => {
+  registry.tool(TIER1, "Delete a dataset", { id: z.string().optional(), dataset: z.string().optional(), confirm: z.boolean().optional(), recursive: z.boolean().optional(), name: z.string().optional() }, async () => {
     onCall(TIER1);
     return { content: [{ type: "text", text: JSON.stringify({ deleted: true }, null, 2) }] };
   });
@@ -344,7 +345,7 @@ describe("the token never reaches the handler or the upstream call", () => {
   it("is stripped like reason is", async () => {
     let seen: Record<string, unknown> | undefined;
     const registry = new ToolRegistry({ stateBinder: binderFor(() => stateWith({ s: 1 })) });
-    registry.tool(TIER1, "d", {}, async (params) => {
+    registry.tool(TIER1, "d", { id: z.string().optional(), dataset: z.string().optional(), confirm: z.boolean().optional(), recursive: z.boolean().optional(), name: z.string().optional() }, async (params) => {
       seen = params;
       return { content: [{ type: "text", text: "{}" }] };
     });

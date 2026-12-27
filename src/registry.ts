@@ -11,6 +11,7 @@
 import { z } from "zod";
 import { ACTION_TIERS, SafetyTier, BLOCKED_ACTIONS, getActionTier } from "./safety.js";
 import { isReadAction } from "./access.js";
+import type { Logger } from "./logger.js";
 import { checkCall as fenceCheckCall, filterResult as fenceFilterResult, type Fence } from "./fence.js";
 import {
   capResponseText,
@@ -208,10 +209,17 @@ const CATEGORIES: Record<string, string> = {
 
 export interface ToolRegistryOptions {
   /**
-   * Register ONLY tier 3 actions. Every tier 1 and tier 2 action is dropped at
-   * registration, exactly as tier 0 already is — see `readOnly` below.
+   * Register ONLY actions that read — tier 3 AND classified read in
+   * `access.ts`. Everything else is dropped at registration, exactly as tier 0
+   * already is — see `readOnly` below.
    */
   readOnly?: boolean;
+  /**
+   * Structured logger. Supplied so a refused write can be reported with the
+   * parameter NAMES the caller sent, which is the only way to find out who is
+   * sending them without asking every caller.
+   */
+  logger?: Logger;
   /**
    * Reads the live state a warning should be bound to, for the few actions
    * that have a hook. Injected rather than built here so this file stays free
@@ -241,9 +249,10 @@ export interface ToolRegistryOptions {
 /**
  * A refusal from `execute` that never reached a handler.
  *
- * **`code` exists so a caller can tell the five apart without reading the
+ * **`code` exists so a caller can tell them apart without reading the
  * sentence**, because the fix differs per case: a wrong action name is fixed by
- * discovery, bad parameters by re-reading the schema, and a read-only refusal
+ * discovery, an unknown or invalid parameter by re-reading the schema, and a
+ * read-only refusal
  * is not fixable by the caller at all — only by the operator restarting the
  * server. `mcp-adapter` promotes this shape to `isError: true` plus
  * `structuredContent`, and the code is carried in BOTH the text payload and
@@ -260,7 +269,64 @@ export interface ActionRefusal {
     | "unknown_category"
     | "unknown_action"
     | "wrong_category"
-    | "validation_failed";
+    | "validation_failed"
+    | "unknown_parameter";
+  /**
+   * Parameter names the caller sent that the action does not declare, and the
+   * ones it does. Present only on `unknown_parameter`.
+   *
+   * ⚠ `rejected` is CALLER-CONTROLLED TEXT. It is bounded and scrubbed by
+   * `summariseKeys()` before it reaches a reply or a log line, because it
+   * travels into both.
+   */
+  rejected?: string[];
+  accepted?: string[];
+}
+
+/**
+ * The parameters a recorded decline is keyed on.
+ *
+ * A decline is remembered against the question a person was actually asked. The
+ * wrapper's own control fields are not part of that question, and neither is a
+ * key the action does not declare — either would make two identical questions
+ * hash differently and lose the record.
+ */
+export function declineKeyParams(
+  schema: Record<string, unknown>,
+  params: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(params)) {
+    if (k === "reason" || k === "confirm" || k === "confirm_token" || k === "detail") continue;
+    if (!Object.prototype.hasOwnProperty.call(schema, k)) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+/** Most rejected names reported back, and the longest any one of them may be. */
+const MAX_REPORTED_KEYS = 10;
+const MAX_KEY_LENGTH = 64;
+
+/**
+ * Bound and scrub caller-supplied parameter names before they are echoed.
+ *
+ * ⚠ These names come from the CALLER and travel into two places that are not
+ * the caller's: a refusal message a person reads, and a structured log line.
+ * Unbounded, a caller could push an arbitrary volume of arbitrary bytes into
+ * both — including newlines and terminal escapes, which in a log line can forge
+ * a second entry. So: control characters stripped, each name capped, the list
+ * capped, and the overflow counted rather than listed.
+ */
+export function summariseKeys(keys: string[]): string[] {
+  const scrubbed = keys.map((k) => {
+    // eslint-disable-next-line no-control-regex
+    const clean = k.replace(/[\u0000-\u001f\u007f-\u009f]/g, "");
+    return clean.length > MAX_KEY_LENGTH ? `${clean.slice(0, MAX_KEY_LENGTH)}…` : clean;
+  });
+  if (scrubbed.length <= MAX_REPORTED_KEYS) return scrubbed;
+  const shown = scrubbed.slice(0, MAX_REPORTED_KEYS);
+  return [...shown, `(and ${scrubbed.length - MAX_REPORTED_KEYS} more)`];
 }
 
 /**
@@ -331,6 +397,9 @@ export class ToolRegistry {
   /** See `ToolRegistryOptions.stateBinder`. */
   private readonly stateBinder?: StateBinder;
 
+  /** See `ToolRegistryOptions.logger`. */
+  private readonly logger?: Logger;
+
   /**
    * Asks a person, when one is reachable. Absent in every unit test and in any
    * embedding that does not build an MCP server, and absence means "no human",
@@ -350,6 +419,7 @@ export class ToolRegistry {
         ? DEFAULT_MAX_RESPONSE_BYTES
         : options.maxResponseBytes;
     this.readOnly = options.readOnly === true;
+    this.logger = options.logger;
     this.stateBinder = options.stateBinder;
     this.approver = options.approver;
     this.fence = options.fence;
@@ -756,6 +826,80 @@ export class ToolRegistry {
       };
     }
 
+    let ignoredNote: string[] = [];
+    // UNKNOWN PARAMETERS.
+    //
+    // Zod's default `.strip()` drops any key the handler does not declare. That
+    // keeps a stray key out of the upstream call, whose pydantic model forbids
+    // extra keys — but until 2.0.0 it did so in SILENCE whenever the rest of the
+    // call was valid, and a hint was only produced when validation FAILED.
+    //
+    // The silence is the defect. A caller that misspells a parameter has the
+    // misspelling discarded and the action runs as though it had never been
+    // passed: `filesystem_put` with `apend: true` overwrote a file instead of
+    // appending to it, and reported success.
+    //
+    // So: an action that CHANGES something refuses, because a note arrives after
+    // the file is already overwritten. An action that only READS notes and
+    // proceeds — the note travels with the result, since a stray key cannot
+    // damage a read but a caller still has to learn that its filter did not
+    // apply. The wrapper's own control fields are never "unknown": a tier 1 call
+    // carrying confirm, reason and confirm_token must still go through.
+    //
+    // ⚠ THIS SITS BEFORE THE CONFIRMATION GATES, deliberately. It used to come
+    // after them, so an unconfirmed tier 1 call with a typo got the ordinary
+    // warning and — where a person was reachable — somebody was asked to approve
+    // a call the next step was going to refuse anyway. Nothing should ask for
+    // approval of a doomed call, and nothing should read live state to compose a
+    // warning for one.
+    // Built here rather than reusing `handlerParams`, which is computed later,
+    // after the confirmation gates this check now precedes.
+    const unknownKeys = Object.keys(params).filter((k) => {
+      if (k === "reason" || k === "confirm" || k === "confirm_token") return false;
+      // `detail` is the action's own only where the action declares it.
+      if (k === "detail" && !Object.prototype.hasOwnProperty.call(tool.schema, "detail")) {
+        return false;
+      }
+      return !Object.prototype.hasOwnProperty.call(tool.schema, k);
+    });
+    if (unknownKeys.length > 0) {
+      const accepted = Object.keys(tool.schema);
+      if (!isReadAction(action)) {
+        // Logged at WARN, not info: the default level is `error`, so an info
+        // line is invisible on a normally-configured deployment — which would
+        // make this unanswerable exactly where the answer is wanted. Names only,
+        // never values: a name is safe to log, a value may be a credential.
+        this.logger?.warn("refused a write carrying unknown parameter(s)", {
+          action,
+          keys: summariseKeys(unknownKeys),
+        });
+        return {
+          error:
+            `Refused "${action}": unknown parameter(s) ${summariseKeys(unknownKeys).join(", ")}. ` +
+            `This action changes state, so it is refused rather than run with the parameter ignored — ` +
+            `a parameter dropped in silence is indistinguishable from one that took effect. ` +
+            `Accepted parameter(s): ${accepted.join(", ") || "(none)"}.`,
+          code: "unknown_parameter",
+          rejected: summariseKeys(unknownKeys),
+          accepted,
+        };
+      }
+      // A read is not refused, but the caller is TOLD. Dropping a key in
+      // silence is the same failure in a quieter form: a misspelled filter on a
+      // list action returns everything and looks exactly like the filtered
+      // answer it was asked for.
+      this.logger?.debug("ignored unknown parameter(s) on a read", {
+        action,
+        keys: summariseKeys(unknownKeys),
+      });
+      ignoredNote = [
+        `⚠ IGNORED PARAMETER(S): ${summariseKeys(unknownKeys).join(", ")}. ` +
+          `"${action}" does not declare ${unknownKeys.length === 1 ? "it" : "them"}, so ${unknownKeys.length === 1 ? "it was" : "they were"} dropped and this result is NOT narrowed by ${unknownKeys.length === 1 ? "it" : "them"}. ` +
+          `Accepted parameter(s): ${Object.keys(tool.schema).join(", ") || "(none)"}.`,
+      ];
+    }
+
+
     // ── Safety tier enforcement ────────────────────────────────────────────
     //
     // An unconfirmed tier 1/2 call takes one of three exits:
@@ -782,14 +926,21 @@ export class ToolRegistry {
     //
     // Tier 3 never reaches here: `needsConfirm` gates it, so a read cannot
     // be refused by a decline recorded against something else.
-    if (needsConfirm && hasDeclineFor(action, params)) {
+    // ⚠ The decline key is built from the parameters the HANDLER would see, not
+    // the raw ones. A stray or wrapper key in the raw object made two
+    // otherwise-identical calls hash differently, so a caller could re-send a
+    // declined action with one extra key and the recorded decline would not be
+    // found. All three decline sites — the pre-check, the lookup and the record
+    // — use the same normalised object, so they cannot disagree.
+    const declineParams = declineKeyParams(tool.schema, params);
+    if (needsConfirm && hasDeclineFor(action, declineParams)) {
       // The cheap pre-check said a decline exists for this exact call, so now
       // it is worth reading the live facts to find out whether it is still the
       // same question. A caller that was never refused never gets here, and
       // so never pays this read.
       const read = await this.readState(action, params);
       const facts = read.kind === "state" ? read.state.facts : undefined;
-      const prior = lookupDecline(action, params, facts);
+      const prior = lookupDecline(action, declineParams, facts);
       if (prior.kind === "declined") {
         // `age_ms` is carried because it is the one fact the caller cannot
         // work out: the decline is replayed from memory, so without it a
@@ -852,7 +1003,7 @@ export class ToolRegistry {
           // for it to have moved between the question and the record.
           recordDecline(
             action,
-            params,
+            declineParams,
             state.kind === "state" ? state.state.facts : undefined,
             outcome.detail,
           );
@@ -984,12 +1135,21 @@ export class ToolRegistry {
       const { confirm: _c, ...withoutConfirm } = rest;
       handlerParams = withoutConfirm;
     }
+    // `detail` selects discovery mode and is normally consumed before dispatch,
+    // but `execute()` is reachable directly, so an unstripped `detail` would be
+    // reported to the caller as a parameter the action rejected.
+    //
+    // ⚠ STRIPPED ONLY WHERE THE HANDLER DOES NOT DECLARE IT, exactly as
+    // `confirm` is. `reporting_get_data` declares a real `detail` parameter
+    // (raw / downsampled), and removing it unconditionally silently discarded a
+    // legitimate argument — the very failure this release exists to stop. A
+    // wrapper field and an action's own parameter can share a name.
+    if (!Object.prototype.hasOwnProperty.call(tool.schema, "detail")) {
+      const { detail: _d, ...withoutDetail } = handlerParams;
+      handlerParams = withoutDetail;
+    }
 
-    // Runtime Zod validation. `.strip()` (Zod's default) drops any key not in
-    // the handler's schema, so a stray/unknown param can't ride into the
-    // upstream call and trip its strict pydantic model
-    // ("[EINVAL] ... Extra inputs are not permitted"). This generalizes the
-    // confirm/reason strip above to the whole unknown-key class.
+    // Runtime Zod validation.
     if (Object.keys(tool.schema).length > 0) {
       const zodShape = tool.schema as z.ZodRawShape;
       const result = z.object(zodShape).strip().safeParse(handlerParams);
@@ -1006,7 +1166,7 @@ export class ToolRegistry {
         const known = Object.keys(tool.schema);
         const unknown = Object.keys(handlerParams).filter((k) => !known.includes(k));
         const hint = unknown.length
-          ? ` Ignored unknown parameter(s): ${unknown.join(", ")}.` +
+          ? ` Ignored unknown parameter(s): ${summariseKeys(unknown).join(", ")}.` +
             ` Accepted parameter(s) for "${action}": ${known.join(", ")}.`
           : "";
         return {
@@ -1018,6 +1178,7 @@ export class ToolRegistry {
       return annotate(filterToolResult(handlerResult, action, this.maxResponseBytes), [
         ...elicitedNote,
         ...verdictNote,
+        ...ignoredNote,
       ]);
     }
 
@@ -1025,6 +1186,7 @@ export class ToolRegistry {
     return annotate(filterToolResult(handlerResult, action, this.maxResponseBytes), [
       ...elicitedNote,
       ...verdictNote,
+      ...ignoredNote,
     ]);
   }
 }

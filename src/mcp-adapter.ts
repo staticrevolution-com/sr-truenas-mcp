@@ -451,7 +451,16 @@ export async function dispatch(
       return {
         content: [{ type: "text" as const, text: JSON.stringify(result, null, 2) }],
         isError: true,
-        structuredContent: { code: result.code, action: action ?? null },
+        structuredContent: {
+          code: result.code,
+          action: action ?? null,
+          // Carried through for `unknown_parameter`, where the names ARE the
+          // finding: a caller that cannot read prose still needs to know which
+          // parameter was rejected and what the action accepts. Both lists are
+          // bounded and scrubbed by `summariseKeys` before they get here.
+          ...(result.rejected ? { rejected: result.rejected } : {}),
+          ...(result.accepted ? { accepted: result.accepted } : {}),
+        },
       };
     }
 

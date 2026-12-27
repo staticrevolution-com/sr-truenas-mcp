@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import { z } from "zod";
 import { readFileSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,7 +45,7 @@ function registry(opts: {
 }) {
   const r = new ToolRegistry({ approver: opts.approver, stateBinder: opts.binder });
   for (const name of [TIER1, TIER2]) {
-    r.tool(name, `Description of ${name}`, {}, async (params) => {
+    r.tool(name, `Description of ${name}`, { id: z.string().optional(), dataset: z.string().optional(), confirm: z.boolean().optional(), recursive: z.boolean().optional(), name: z.string().optional() }, async (params) => {
       opts.onRun?.(params);
       return { content: [{ type: "text", text: JSON.stringify({ ran: name }, null, 2) }] };
     });
@@ -224,7 +225,7 @@ describe("no person reachable: identical to the behaviour before elicitation", (
   it("never asks a person for a tier 3 action", async () => {
     const approver = fakeApprover({ kind: "declined", detail: "x" });
     const r = new ToolRegistry({ approver });
-    r.tool("pool_list", "List pools", {}, async () => ({
+    r.tool("pool_list", "List pools", { id: z.string().optional(), dataset: z.string().optional(), confirm: z.boolean().optional(), recursive: z.boolean().optional(), name: z.string().optional() }, async () => ({
       content: [{ type: "text", text: "[]" }],
     }));
     await r.execute("storage", "pool_list", {});
