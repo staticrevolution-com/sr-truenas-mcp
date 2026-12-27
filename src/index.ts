@@ -26,8 +26,9 @@ export interface ServerConfig {
   /** Keepalive ping interval in ms. 0 disables. See `TrueNASClientConfig`. */
   keepaliveIntervalMs?: number;
   /**
-   * Register only tier 3 (non-destructive) actions. Every tier 1 and tier 2
-   * action is dropped at registration — see `ToolRegistry.readOnly`.
+   * Register only actions that read. Every action that changes anything is
+   * dropped at registration, at every tier — see `ToolRegistry.readOnly` and
+   * `ACTION_ACCESS` in `src/access.ts`.
    */
   readOnly?: boolean;
   /** Ceiling on a single response's text in bytes; 0 disables. */

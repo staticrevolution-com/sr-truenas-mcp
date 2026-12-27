@@ -4,6 +4,7 @@ import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ToolRegistry } from "../registry.js";
 import { ACTION_TIERS, SafetyTier, BLOCKED_ACTIONS } from "../safety.js";
+import { isReadAction } from "../access.js";
 import {
   annotationsFor,
   dispatch,
@@ -34,8 +35,12 @@ function populate(registry: ToolRegistry): ToolRegistry {
   return registry;
 }
 
+// Tier 3 AND classified read — the contract from 2.0.0. Before then this was
+// tier 3 alone, which registered 39 actions that change something: stopping an
+// app, updating a dataset, creating a snapshot or a VM, starting a scrub,
+// sending mail. Derived from both maps so neither needs editing here.
 const openActions = Object.entries(ACTION_TIERS)
-  .filter(([, tier]) => tier === SafetyTier.Open)
+  .filter(([name, tier]) => tier === SafetyTier.Open && isReadAction(name))
   .map(([name]) => name);
 const tier1 = Object.entries(ACTION_TIERS).find(([, t]) => t === SafetyTier.ConfirmWithReason)![0];
 const tier2 = Object.entries(ACTION_TIERS).find(([, t]) => t === SafetyTier.Confirm)![0];
@@ -45,10 +50,10 @@ describe("read-only mode drops the write surface at registration", () => {
   const ro = populate(new ToolRegistry({ readOnly: true }));
   const rw = populate(new ToolRegistry());
 
-  it("registers exactly the tier 3 actions, derived from the tier map", () => {
+  it("registers exactly the tier 3 actions THAT READ, derived from both maps", () => {
     // Derived, not a literal: adding an Open action should not need this
-    // number edited, and reclassifying one INTO a destructive tier should
-    // change what this asserts without anyone touching the test.
+    // number edited, and reclassifying one — into another tier, or from read
+    // to write — changes what this asserts without anyone touching the test.
     expect([...ro.tools.keys()].sort()).toEqual([...openActions].sort());
   });
 
@@ -62,14 +67,19 @@ describe("read-only mode drops the write surface at registration", () => {
     expect(rw.tools.size).toBeGreaterThan(ro.tools.size);
   });
 
-  it("records the withheld tier 1 and tier 2 actions", () => {
+  it("records every withheld action: tiers 1 and 2, plus the tier 3 writes", () => {
     expect(ro.withheldByReadOnly.has(tier1)).toBe(true);
     expect(ro.withheldByReadOnly.has(tier2)).toBe(true);
+    // Tier 3 writes are withheld too from 2.0.0, so the count is no longer
+    // "every tier 1 and 2 action" — it is everything registered minus the reads.
     expect(ro.withheldByReadOnly.size).toBe(
-      Object.values(ACTION_TIERS).filter(
-        (t) => t === SafetyTier.Confirm || t === SafetyTier.ConfirmWithReason,
-      ).length,
+      Object.entries(ACTION_TIERS).filter(
+        ([name, t]) => t !== SafetyTier.Open || !isReadAction(name),
+      ).length -
+        [...BLOCKED_ACTIONS].length,
     );
+    // And the headline case: a tier 3 action that changes something is in there.
+    expect(ro.withheldByReadOnly.has("app_stop")).toBe(true);
   });
 
   it("does NOT record tier 0 actions, which stay invisible in every mode", () => {
@@ -186,9 +196,9 @@ describe("the flag has no off switch", () => {
   });
 
   it("is documented in --help and announced on stderr at startup", () => {
-    expect(cli).toContain("--read-only          register only tier 3");
+    expect(cli).toContain("--read-only          register only actions that read");
     expect(cli).toContain("TRUENAS_READ_ONLY        set '1' or 'true'");
-    expect(cli).toMatch(/Read-only mode: only non-destructive/);
+    expect(cli).toMatch(/Read-only mode: only actions that read/);
   });
 
   it("says in --help and at startup that the TrueNAS key itself is unaffected", () => {

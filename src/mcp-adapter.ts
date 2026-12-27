@@ -38,8 +38,9 @@ export const TRUENAS_TOOL_ANNOTATIONS = {
 /**
  * Annotations for a READ-ONLY process.
  *
- * In read-only mode the write surface does not exist in this process — tiers
- * 1 and 2 are dropped at registration — so `destructiveHint: true` would be
+ * In read-only mode the write surface does not exist in this process — every
+ * action that changes anything is dropped at registration, at every tier, by
+ * `ACTION_ACCESS` — so `destructiveHint: true` would be
  * a false statement about the tool, not a cautious one. It matters beyond
  * cosmetics: an MCP gateway can filter a backend's tools BY these annotations,
  * so a read-only deployment that keeps announcing itself destructive is
@@ -429,8 +430,20 @@ export function createMcpServer(init: McpServerInit): McpServer {
   // process whose tool still says "some actions require confirm" is inviting
   // a caller to plan a write it will never be allowed to make.
   const readOnly = init.registry.readOnly;
+  // In read-only mode the base description is REWRITTEN, not appended to. Two of
+  // its paragraphs — the confirm-tier sentence and the destructiveHint
+  // annotation — describe a write surface this process does not have, and a
+  // contradiction later in the same text does not unsay them.
   const description = readOnly
-    ? `${TRUENAS_TOOL_DESCRIPTION}\n\nREAD-ONLY MODE: this server was started read-only. Every state-changing action (tiers 1 and 2) was withheld at startup and is not callable through this process — only non-destructive actions are registered. Nothing a caller supplies changes that.`
+    ? TRUENAS_TOOL_DESCRIPTION.replace(
+        /\nSafety tiers: [^\n]*\n/,
+        "\nSafety tiers: every action that changes anything was withheld at startup, so no action here takes confirm or reason.\n",
+      )
+        .replace(
+          /\nTool-level annotation: destructiveHint: true\.[^\n]*\n/,
+          "\nTool-level annotation: readOnlyHint: true. Only actions that read are registered in this process.\n",
+        ) +
+      "\n\nREAD-ONLY MODE: this server was started read-only. Every action that changes anything — at any tier, including actions that only connect outward to a host you name — was withheld at startup and is not callable through this process. Only actions that read are registered. Nothing a caller supplies changes that. This constrains the server, not the API key it uses: pair it with a read-only TrueNAS credential."
     : TRUENAS_TOOL_DESCRIPTION;
 
   // Attached after construction because the approver needs the server, and the

@@ -226,8 +226,8 @@ at [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
 
 ### Read-only mode
 
-`--read-only` (or `TRUENAS_READ_ONLY=1`) registers **only tier 3 actions**.
-Every tier 1 and tier 2 action is dropped at startup rather than refused at
+`--read-only` (or `TRUENAS_READ_ONLY=1`) registers **only actions that read**.
+Every action that changes anything is dropped at startup rather than refused at
 dispatch, so it is absent from discovery entirely — a model never plans a
 write it will not be allowed to make. A call to a withheld action is refused
 as *withheld*, never as *unknown*, so a caller cannot conclude the server
@@ -533,7 +533,7 @@ Short version (full detail in [`COMPARISON.md`](COMPARISON.md)):
 | **ZFS dataset ops** | Full CRUD + snapshots | Full CRUD + snapshots | `create_dataset` and `query_datasets` only |
 | **Safety model** | 4-tier, centralized | Per-handler `confirm` | Dry-run preview |
 | **Response filtering** | Centralized 3-layer | None | Per-handler hand-crafted masking |
-| **Tests / CI** | Vitest, **44 test files** / yes | 0 / no | 27 / yes |
+| **Tests / CI** | Vitest, **45 test files** / yes | 0 / no | 27 / yes |
 | **License** | PolyForm-NC 1.0.0 | MIT | GPL-3.0 |
 | **Status** | v1.9.0 | Single-shot publication (2 commits) | "Research Preview" |
 
@@ -667,7 +667,7 @@ architectural patterns that satisfy those requirements (the four-tier
 classification, registry-layer enforcement, post-call layered response
 filter) were developed collaboratively with AI tooling (Claude Code).
 Code was reviewed at the architectural and behavioral level rather
-than line-by-line; the test suite (**44 test files**), the
+than line-by-line; the test suite (**45 test files**), the
 fail-closed registration gate, and the doc-sync CI gate exist partly
 to compensate for that review model. Architectural and behavioral
 correctness has been verified; mechanical line-level review of every

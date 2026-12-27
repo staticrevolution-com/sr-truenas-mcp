@@ -10,6 +10,7 @@
 
 import { z } from "zod";
 import { ACTION_TIERS, SafetyTier, BLOCKED_ACTIONS, getActionTier } from "./safety.js";
+import { isReadAction } from "./access.js";
 import { checkCall as fenceCheckCall, filterResult as fenceFilterResult, type Fence } from "./fence.js";
 import {
   capResponseText,
@@ -407,11 +408,19 @@ export class ToolRegistry {
     const tier = getActionTier(name);
     if (tier === undefined) return;
 
-    // Read-only: everything that is not tier 3 goes the way of tier 0. The
-    // membership test is "is this tier Open", not "is this tier one of the
-    // destructive ones", so a tier added later is withheld by default rather
-    // than registered until somebody notices.
-    if (this.readOnly && tier !== SafetyTier.Open) {
+    // Read-only: withhold everything that changes anything, at ANY tier.
+    //
+    // This used to withhold tiers 1 and 2 and register all of tier 3, which is
+    // not a read-only surface: tier 3 carries actions that stop an app, update a
+    // dataset, create a snapshot or a VM, start a scrub and send mail. The test
+    // is now what the action DOES, read from `ACTION_ACCESS`, and an action
+    // absent from that table counts as a write — so an action added later is
+    // withheld until somebody classifies it, rather than registered until
+    // somebody notices.
+    // Both tests, deliberately: tier 3 AND classified read. The intersection is
+    // strictly narrower than either, so neither a new tier nor an unclassified
+    // action can widen what read-only registers.
+    if (this.readOnly && (tier !== SafetyTier.Open || !isReadAction(name))) {
       this.withheldByReadOnly.add(name);
       return;
     }
@@ -421,6 +430,11 @@ export class ToolRegistry {
   }
 
   /** List all categories with descriptions and tool counts */
+  /** Names of the actions this process actually registered. */
+  registeredActionNames(): string[] {
+    return [...this.tools.keys()];
+  }
+
   listCategories(): string {
     const counts = new Map<string, number>();
     for (const tool of this.tools.values()) {
@@ -439,7 +453,7 @@ export class ToolRegistry {
     // cannot do that" rather than "this server was started without it".
     if (this.readOnly) {
       lines.push(
-        `READ-ONLY MODE is active. ${this.withheldByReadOnly.size} state-changing actions were withheld at startup and cannot be executed by this process — no confirmation, reason or retry will reach them. Only non-destructive actions are registered. To use the full surface, the operator must restart this server without --read-only (TRUENAS_READ_ONLY).\n`,
+        `READ-ONLY MODE is active. ${this.withheldByReadOnly.size} actions that change something were withheld at startup and cannot be executed by this process — no confirmation, reason or retry will reach them. Only actions that read are registered. To use the full surface, the operator must restart this server without --read-only (TRUENAS_READ_ONLY).\n`,
       );
     }
 
@@ -471,7 +485,7 @@ export class ToolRegistry {
       if (this.readOnly) {
         return (
           `No actions available in category "${category}" — READ-ONLY MODE is active and every action in ` +
-          `this category changes system state, so none were registered. Read-only withheld ` +
+          `this category changes something, so none were registered. Read-only withheld ` +
           `${this.withheldByReadOnly.size} actions in total at startup. This is a startup choice, not a ` +
           `limitation of the category: restart without --read-only (TRUENAS_READ_ONLY) to use them.`
         );
