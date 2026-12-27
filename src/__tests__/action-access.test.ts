@@ -108,11 +108,6 @@ describe("the description a read-only server actually serves", () => {
     expect(ro()).toMatch(/constrains the server, not the API key/);
   });
 
-  // ⚠ The rewrite is two pattern replacements against the base description. A
-  // replacement that stops matching returns the text unchanged and says
-  // nothing, which would put the confirm sentence and the destructive hint back
-  // into a read-only server's description with every test still green. It
-  // throws instead, so rewording the base text fails loudly at startup.
   // ⚠ A source-text gate, and it is the point of this block. The rewrite is two
   // pattern replacements against the base description; a replacement that stops
   // matching returns the text UNCHANGED and says nothing, which would put the

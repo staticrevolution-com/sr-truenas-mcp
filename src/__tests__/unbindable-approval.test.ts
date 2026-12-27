@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { z } from "zod";
 import type { TrueNASClient } from "../client.js";
 import { buildRegistry } from "../tools/index.js";
 import { ToolRegistry } from "../registry.js";
@@ -169,7 +170,7 @@ describe("#86 — a failed probe is not reported as a missing hook", () => {
    */
   function registryWith(binder: StateBinder) {
     const reg = new ToolRegistry({ stateBinder: binder });
-    reg.tool("dataset_delete", "Delete a dataset", {}, async () => ({
+    reg.tool("dataset_delete", "Delete a dataset", { id: z.string().optional(), dataset: z.string().optional(), confirm: z.boolean().optional(), recursive: z.boolean().optional(), name: z.string().optional() }, async () => ({
       content: [{ type: "text", text: "{}" }],
     }));
     return reg;
@@ -223,7 +224,9 @@ describe("#86 — a token presented against an unbindable call says which", () =
     const reg = buildRegistry(quietClient());
     const out = text(
       await reg.execute("disk", "disk_wipe", {
-        dev: "sda",
+        // `dev` was here, and `disk_wipe` declares `dev_name`. It was dropped
+        // in silence on every call — on a DISK WIPE — which is the defect this
+        // release fixes, so the call now names the parameter the action has.
         dev_name: "sda",
         id: "sda",
         mode: "QUICK",

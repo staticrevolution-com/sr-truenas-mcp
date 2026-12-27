@@ -505,19 +505,42 @@ describe("Integration", () => {
       expect(calls).toHaveLength(0);
     });
 
-    it("strips any unknown param (registry .strip()) so it never reaches upstream", async () => {
+    // ⚠ THIS TEST ASSERTED THE DEFECT. Until 2.0.0 it checked that an unknown
+    // parameter was stripped and the write proceeded — which is the behaviour
+    // that let `filesystem_put` with a misspelled `append` overwrite a file. The
+    // strip is still there and still keeps the key out of the upstream payload;
+    // what changed is that a write no longer RUNS with the key discarded.
+    it("refuses a write carrying an unknown param, instead of running without it", async () => {
+      const { registry, calls } = makeSpyRegistry();
+      const result = await registry.execute("system", "system_general_update", {
+        confirm: true,
+        ui_port: 8080,
+        malicious_field: "x",
+      });
+
+      // Nothing reached the middleware: the refusal is BEFORE the call, which is
+      // the whole point — a note after the write has landed is not a safeguard.
+      expect(calls).toHaveLength(0);
+      const refusal = result as { code?: string; rejected?: string[]; accepted?: string[] };
+      expect(refusal.code).toBe("unknown_parameter");
+      expect(refusal.rejected).toEqual(["malicious_field"]);
+      // The caller is told what the action does accept, so the next call is fixable.
+      expect(refusal.accepted).toContain("ui_port");
+      // Wrapper control fields are not "unknown" and must never be reported as such.
+      expect(refusal.rejected).not.toContain("confirm");
+    });
+
+    it("still strips wrapper fields from a valid write, which keeps reaching upstream", async () => {
       const { registry, calls } = makeSpyRegistry();
       await registry.execute("system", "system_general_update", {
         confirm: true,
         ui_port: 8080,
-        malicious_field: "x",
       });
 
       expect(calls).toHaveLength(1);
       expect(calls[0].method).toBe("system.general.update");
       const body = calls[0].params[0] as Record<string, unknown>;
       expect(body.ui_port).toBe(8080);
-      expect("malicious_field" in body).toBe(false);
       expect("confirm" in body).toBe(false);
     });
   });

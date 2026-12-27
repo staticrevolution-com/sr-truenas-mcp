@@ -59,6 +59,9 @@ export function createServer(config: ServerConfig): McpServer {
       "Hardened MCP server for TrueNAS SCALE — 278 safety-tiered actions behind a single hierarchical interface",
     registry: buildRegistry(client, {
       readOnly: config.readOnly === true,
+      // Threaded so a refused write can name the parameters it refused. Without
+      // this the registry has no logger at all and the line is never emitted.
+      logger: config.logger,
       maxResponseBytes: config.maxResponseBytes,
       fence: config.fence,
     }),

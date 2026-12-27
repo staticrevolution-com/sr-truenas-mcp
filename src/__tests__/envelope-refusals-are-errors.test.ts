@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach } from "vitest";
+import { z } from "zod";
 import { ToolRegistry } from "../registry.js";
 import type { ApprovalOutcome, Approver } from "../approval.js";
 import { clearDeclines, FAIL_CLOSED_ON_DRIFT, type StateBinder } from "../confirmation.js";
@@ -50,7 +51,7 @@ function setup(outcome: () => ApprovalOutcome, facts: () => Record<string, numbe
     },
   };
   const reg = new ToolRegistry({ stateBinder: binder, approver });
-  reg.tool(TIER1, "Delete a dataset", {}, async () => {
+  reg.tool(TIER1, "Delete a dataset", { id: z.string().optional(), dataset: z.string().optional(), confirm: z.boolean().optional(), recursive: z.boolean().optional(), name: z.string().optional() }, async () => {
     ran += 1;
     return { content: [{ type: "text", text: JSON.stringify({ deleted: true }) }] };
   });

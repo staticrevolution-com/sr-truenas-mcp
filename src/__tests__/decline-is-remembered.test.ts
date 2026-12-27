@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { z } from "zod";
 import { ToolRegistry } from "../registry.js";
 import { SafetyTier } from "../safety.js";
 import type { ApprovalOutcome, Approver } from "../approval.js";
@@ -69,7 +70,7 @@ function setup(opts: {
   );
   if (opts.canElicit === false) approver.canElicit = () => false;
   const reg = new ToolRegistry({ stateBinder: binder, approver });
-  reg.tool(TIER1, "Delete a dataset", {}, async () => {
+  reg.tool(TIER1, "Delete a dataset", { id: z.string().optional(), dataset: z.string().optional(), confirm: z.boolean().optional(), recursive: z.boolean().optional(), name: z.string().optional() }, async () => {
     ran += 1;
     return { content: [{ type: "text", text: JSON.stringify({ deleted: true }) }] };
   });
@@ -270,7 +271,7 @@ describe("#87 — negative controls", () => {
       stateBinder: binder,
       approver: { canElicit: () => true, request: async () => ({ kind: "declined", detail: "no" }) },
     });
-    reg.tool("dataset_list", "List datasets", {}, async () => {
+    reg.tool("dataset_list", "List datasets", { id: z.string().optional(), dataset: z.string().optional(), confirm: z.boolean().optional(), recursive: z.boolean().optional(), name: z.string().optional() }, async () => {
       ran += 1;
       return { content: [{ type: "text", text: "[]" }] };
     });
@@ -293,7 +294,7 @@ describe("#87 — negative controls", () => {
       },
     };
     const reg = new ToolRegistry({ stateBinder: binder });
-    reg.tool(TIER1, "Delete a dataset", {}, async () => ({
+    reg.tool(TIER1, "Delete a dataset", { id: z.string().optional(), dataset: z.string().optional(), confirm: z.boolean().optional(), recursive: z.boolean().optional(), name: z.string().optional() }, async () => ({
       content: [{ type: "text", text: "{}" }],
     }));
     await reg.execute("storage", TIER1, { id: "tank/x", confirm: true, reason: "r" });
@@ -326,7 +327,7 @@ describe("#87 — a decline outranks the handshake fallback", () => {
       stateBinder: binder,
       approver: { canElicit: () => canElicit, request: async () => answer },
     });
-    reg.tool(TIER1, "Delete a dataset", {}, async () => {
+    reg.tool(TIER1, "Delete a dataset", { id: z.string().optional(), dataset: z.string().optional(), confirm: z.boolean().optional(), recursive: z.boolean().optional(), name: z.string().optional() }, async () => {
       ran += 1;
       return { content: [{ type: "text", text: "{}" }] };
     });

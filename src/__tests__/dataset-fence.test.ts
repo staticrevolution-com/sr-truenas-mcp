@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { z } from "zod";
 import { ToolRegistry } from "../registry.js";
 import { dispatch } from "../mcp-adapter.js";
 import { buildRegistry } from "../tools/index.js";
@@ -67,7 +68,7 @@ function setup(fence: Fence, rows: unknown[] = []) {
   const ran: string[] = [];
   const reg = new ToolRegistry({ fence });
   for (const action of Object.keys(ALLOWED[fence.mode])) {
-    reg.tool(action, `test ${action}`, {}, async () => {
+    reg.tool(action, `test ${action}`, { id: z.string().optional(), dataset: z.string().optional(), dataset_dst: z.string().optional(), confirm: z.boolean().optional(), recursive: z.boolean().optional(), name: z.string().optional() }, async () => {
       ran.push(action);
       return { content: [{ type: "text", text: JSON.stringify(rows, null, 2) }] };
     });
@@ -89,7 +90,7 @@ async function call(
 describe("the allowed-action list is default-deny", () => {
   it("refuses an action that is not on the list, reads included", async () => {
     const { reg, ran } = setup(prefixFence());
-    reg.tool("dataset_get", "read one dataset", {}, async () => {
+    reg.tool("dataset_get", "read one dataset", { id: z.string().optional(), dataset: z.string().optional(), dataset_dst: z.string().optional(), confirm: z.boolean().optional(), recursive: z.boolean().optional(), name: z.string().optional() }, async () => {
       ran.push("dataset_get");
       return { content: [{ type: "text", text: "{}" }] };
     });
