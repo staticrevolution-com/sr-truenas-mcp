@@ -127,3 +127,29 @@ export function validateHomeDirectory(home: string): string {
   }
   return normalized;
 }
+
+/**
+ * A UNIX permission mode as an octal string.
+ *
+ * ⚠ `parseInt(mode, 8)` STOPS AT THE FIRST INVALID DIGIT AND RETURNS WHAT IT HAS,
+ * so it accepts a wrong answer rather than reporting one. Measured:
+ *
+ *   parseInt("649", 8)     -> 0o64   — the 9 is dropped, and 064 is not 0649
+ *   parseInt("0755xyz", 8) -> 0o755  — the trailing text is ignored
+ *
+ * The first is the dangerous one: the caller asked for something invalid and the
+ * file was created with a DIFFERENT, narrower permission, with nothing reported.
+ * A range check cannot catch it, because the truncated value is in range.
+ *
+ * So the string is matched whole before it is parsed. Three or four octal
+ * digits, nothing else — which also bounds the value to 0o7777 by construction.
+ */
+export function parseFileMode(mode: string): number {
+  if (!/^[0-7]{3,4}$/.test(mode)) {
+    throw new Error(
+      `Invalid mode ${JSON.stringify(mode)} — expected three or four octal digits, such as '644' or '0644'. ` +
+        `Each digit must be 0-7, and nothing else may appear in the string.`,
+    );
+  }
+  return parseInt(mode, 8);
+}
