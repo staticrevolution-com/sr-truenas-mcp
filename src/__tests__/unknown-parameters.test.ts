@@ -128,17 +128,39 @@ describe("a doomed write is refused before anyone is asked to approve it", () =>
   // ⚠ The check used to sit after the confirmation gates, so an unconfirmed
   // tier 1 call with a typo got the normal warning — or a PERSON was asked to
   // approve a wipe that the next call would refuse anyway.
+  // ⚠ The approver is built in the REAL shape — `canElicit()` and `request()`.
+  // An earlier version of this test passed `{ approve: fn }` cast to `never`,
+  // which the registry never calls, so `not.toHaveBeenCalled()` held however the
+  // code behaved. A fake that cannot be called is not a control; the positive
+  // case below is what makes the negative one mean anything.
+  const fakeApprover = () => {
+    const request = vi.fn(async () => ({ kind: "approved" as const }));
+    return { approver: { canElicit: () => true, request }, request };
+  };
+
   it("refuses an unconfirmed tier 1 call, asks nobody, and reads no state", async () => {
     const { client, calls } = spyClient();
-    const approver = vi.fn();
-    const reg = buildRegistry(client, { approver: { approve: approver } as never });
+    const { approver, request } = fakeApprover();
+    const reg = buildRegistry(client, { approver: approver as never });
 
     const out = await reg.execute("disk", "disk_wipe", { dev: "sda", mode: "QUICK" });
 
     expect(codeOf(out)).toBe("unknown_parameter");
     // Nobody was asked, and nothing was read to ask them with.
-    expect(approver).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
     expect(calls).toHaveLength(0);
+  });
+
+  it("DOES reach the approver without the stray key (the control)", async () => {
+    const { client } = spyClient();
+    const { approver, request } = fakeApprover();
+    const reg = buildRegistry(client, { approver: approver as never });
+
+    await reg.execute("disk", "disk_wipe", { dev_name: "sda", mode: "QUICK" });
+
+    // Without this, the assertion above would pass for a fake that can never
+    // be called at all — which is exactly what it used to do.
+    expect(request).toHaveBeenCalledTimes(1);
   });
 
   it("the same call without the stray key still warns as before", async () => {

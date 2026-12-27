@@ -300,7 +300,7 @@ describe("the refusal does not repeat the file's content", () => {
 
     expect(caught).toMatch(/line \d+/);
     expect(caught).toMatch(/column \d+/);
-    expect(caught).toMatch(/byte offset \d+/);
+    expect(caught).toMatch(/character offset \d+/);
   });
 
   it("names the path, which is the caller's own argument and not file content", async () => {
