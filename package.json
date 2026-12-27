@@ -63,7 +63,7 @@
   "devDependencies": {
     "@types/node": "^26.0.0",
     "@types/ws": "^8.5.0",
-    "@yao-pkg/pkg": "^6.15.0",
+    "@yao-pkg/pkg": "^6.27.0",
     "esbuild": "^0.28.0",
     "typescript": "^7.0.0",
     "vitest": "^5.0.0"
