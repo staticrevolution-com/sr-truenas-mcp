@@ -195,6 +195,7 @@ export const ACTION_TIERS: Record<string, SafetyTier> = {
   system_info: SafetyTier.Open,
   system_version: SafetyTier.Open,
   system_mcp_version: SafetyTier.Open,
+  system_whoami: SafetyTier.Open,
 
   // Job observability — reads only. `core.get_jobs` is a query; neither
   // action can start, abort or alter a job, and both project the record

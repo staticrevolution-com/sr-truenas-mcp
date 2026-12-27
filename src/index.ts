@@ -56,7 +56,7 @@ export function createServer(config: ServerConfig): McpServer {
     // one misidentifies the running server to every client.
     version: "2.0.0",
     description:
-      "Hardened MCP server for TrueNAS SCALE — 278 safety-tiered actions behind a single hierarchical interface",
+      "Hardened MCP server for TrueNAS SCALE — 279 safety-tiered actions behind a single hierarchical interface",
     registry: buildRegistry(client, {
       readOnly: config.readOnly === true,
       // Threaded so a refused write can name the parameters it refused. Without
