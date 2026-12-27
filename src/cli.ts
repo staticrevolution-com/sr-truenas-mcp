@@ -26,7 +26,7 @@ if (args.includes("--help") || args.includes("-h")) {
       "  TRUENAS_API_KEY      API key from TrueNAS UI (Credentials -> API Keys)\n" +
       "\n" +
       "Optional environment:\n" +
-      "  TRUENAS_READ_ONLY        set '1' or 'true' to register ONLY non-destructive actions\n" +
+      "  TRUENAS_READ_ONLY        set '1' or 'true' to register ONLY actions that read\n" +
       "  TRUENAS_MAX_RESPONSE_BYTES   ceiling on one response (default 262144; 0 disables)\n" +
       "  TRUENAS_VERIFY_SSL       set 'false' to skip TLS verification (warns on stderr)\n" +
       "  TRUENAS_SKIP_PREFLIGHT   set '1' to bypass the startup health check\n" +
@@ -34,8 +34,9 @@ if (args.includes("--help") || args.includes("-h")) {
       "  TRUENAS_KEEPALIVE_INTERVAL_MS  ms between idle system.info pings (default: 0 = disabled)\n" +
       "\n" +
       "Flags:\n" +
-      "  --read-only          register only tier 3 (non-destructive) actions; every\n" +
-      "                       state-changing action is dropped at startup and is not\n" +
+      "  --read-only          register only actions that read; every action that\n" +
+      "                       changes anything is dropped at startup, at every tier,\n" +
+      "                       and is not\n" +
       "                       callable, whatever a client sends. Pair it with a TrueNAS\n" +
       "                       API key owned by a READONLY_ADMIN account so the server's\n" +
       "                       own credential cannot write either.\n" +
@@ -114,8 +115,8 @@ if (baseUrl.startsWith("http://") || baseUrl.startsWith("ws://")) {
 // effect should not be the absence of actions in a client's tool list.
 if (readOnly) {
   console.error(
-    "Read-only mode: only non-destructive (tier 3) actions will be registered. " +
-      "State-changing actions are dropped at startup and are not callable. " +
+    "Read-only mode: only actions that read will be registered. " +
+      "Every action that changes anything is dropped at startup, at every tier, and is not callable. " +
       "This does NOT restrict the TrueNAS API key itself — pair it with a READONLY_ADMIN key.",
   );
 }

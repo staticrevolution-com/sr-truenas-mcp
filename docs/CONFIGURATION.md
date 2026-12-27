@@ -152,8 +152,25 @@ TRUENAS_READ_ONLY=1
 sr-truenas-mcp --read-only
 ```
 
-Registers **only tier 3 actions** — reads and safe queries. Every tier 1
-and tier 2 action is dropped at startup, the same way tier 0 actions
+Registers **only actions that read**. An action qualifies when it is tier 3
+*and* classified as a read in `src/access.ts` — both tests, so neither a new
+tier nor an unclassified action can widen what this mode allows.
+
+Before 2.0.0 the mode registered all of tier 3, and tier 3 is not a read-only
+surface: many of its actions call a method that changes something — stopping
+and upgrading an app, updating a dataset, creating a snapshot or a virtual
+machine, starting a scrub, sending mail, and deleting a static route or an NTP
+server are all among them. If you relied on this mode to make a server incapable of changing
+the system, it did not do that before 2.0.0.
+
+An action is classified by what the method it calls actually does, never by its
+name — `disk_smart_test_run` starts no test, while `network_checkin`,
+`app_redeploy` and `bootenv_keep` all write. Two actions that change nothing
+locally are also withheld, because they make this server connect outward to a
+host the caller names: `cloudsync_credentials_verify` and
+`keychaincredential_remote_ssh_scan`.
+
+Every withheld action is dropped at startup, the same way tier 0 actions
 always are, and is therefore not merely refused but **absent**: it does
 not appear in `list_categories`, in a category listing, or in detail
 mode, and no `confirm`, `reason` or retry reaches it.
