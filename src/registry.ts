@@ -429,12 +429,12 @@ export class ToolRegistry {
     this.tools.set(name, { name, description, schema, handler, category, tier });
   }
 
-  /** List all categories with descriptions and tool counts */
   /** Names of the actions this process actually registered. */
   registeredActionNames(): string[] {
     return [...this.tools.keys()];
   }
 
+  /** List all categories with descriptions and tool counts */
   listCategories(): string {
     const counts = new Map<string, number>();
     for (const tool of this.tools.values()) {

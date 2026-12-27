@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { ACTION_ACCESS, isReadAction, writeActions } from "../access.js";
 import { ACTION_TIERS, SafetyTier } from "../safety.js";
 import { buildRegistry } from "../tools/index.js";
+import { toolDescriptionFor } from "../mcp-adapter.js";
 import type { TrueNASClient } from "../client.js";
 
 const stubClient = { call: async () => ({}) } as unknown as TrueNASClient;
@@ -36,8 +37,9 @@ describe("read-only mode registers no action that changes anything", () => {
   });
 
   // The defect this release fixes: tier 3 was treated as the read surface, and
-  // it is not. These nine were all registered by read-only mode before 2.0.0 —
-  // seven change state outright, two connect outward to a host the caller names.
+  // it is not. Every action below was registered by read-only mode before 2.0.0;
+  // all but the last two change state outright, and those two connect outward to
+  // a host the caller names.
   it("withholds the tier 3 actions that change something", () => {
     const registered = new Set(readOnly.registeredActionNames());
     for (const action of [
@@ -82,10 +84,51 @@ describe("read-only mode registers no action that changes anything", () => {
   });
 });
 
-describe("read-only mode does not describe a write surface it does not have", () => {
-  it("claims no non-destructive wording and no confirm tiers", () => {
-    const readOnly = buildRegistry(stubClient, { readOnly: true });
-    const text = readOnly.listCategories() + readOnly.describeActions("app");
-    expect(text).not.toMatch(/non-destructive/i);
+describe("the description a read-only server actually serves", () => {
+  // Called inside each test, not at collection time: `toolDescriptionFor` throws
+  // when a replacement pattern stops matching, and a throw during collection
+  // reports as "no tests" — which reads like a skipped suite rather than a
+  // failure. Inside a test it fails by name.
+  const ro = () => toolDescriptionFor(true);
+  const rw = () => toolDescriptionFor(false);
+
+  it("does not tell a read-only caller that actions require confirm", () => {
+    expect(rw()).toMatch(/require confirm/);
+    expect(ro()).not.toMatch(/require confirm/);
+  });
+
+  it("does not announce destructiveHint on a server with no write surface", () => {
+    expect(rw()).toMatch(/destructiveHint: true/);
+    expect(ro()).not.toMatch(/destructiveHint: true/);
+    expect(ro()).toMatch(/readOnlyHint: true/);
+  });
+
+  it("states the mode, and that it constrains the server and not the key", () => {
+    expect(ro()).toMatch(/READ-ONLY MODE: this server was started read-only/);
+    expect(ro()).toMatch(/constrains the server, not the API key/);
+  });
+
+  // ⚠ The rewrite is two pattern replacements against the base description. A
+  // replacement that stops matching returns the text unchanged and says
+  // nothing, which would put the confirm sentence and the destructive hint back
+  // into a read-only server's description with every test still green. It
+  // throws instead, so rewording the base text fails loudly at startup.
+  // ⚠ A source-text gate, and it is the point of this block. The rewrite is two
+  // pattern replacements against the base description; a replacement that stops
+  // matching returns the text UNCHANGED and says nothing, which would put the
+  // confirm sentence and the destructive hint back into a read-only server's
+  // description with every other test still green. These two assertions fail the
+  // moment the base text is reworded past the patterns. If one fires, fix the
+  // pattern in mcp-adapter.ts — do not relax the assertion.
+  it("still contains the two paragraphs the read-only rewrite replaces", () => {
+    expect(rw()).toMatch(/\nSafety tiers: [^\n]*\n/);
+    expect(rw()).toMatch(/\nTool-level annotation: destructiveHint: true\.[^\n]*\n/);
+  });
+
+  it("rewrites rather than appends, so the read-only text is not a contradiction", () => {
+    // Same length check in spirit: the mode paragraph is added, but the two
+    // replaced paragraphs must not also still be present.
+    expect(ro().match(/Safety tiers:/g)).toHaveLength(1);
+    expect(ro().match(/Tool-level annotation:/g)).toHaveLength(1);
   });
 });

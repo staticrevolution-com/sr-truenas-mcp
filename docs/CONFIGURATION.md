@@ -157,10 +157,10 @@ Registers **only actions that read**. An action qualifies when it is tier 3
 tier nor an unclassified action can widen what this mode allows.
 
 Before 2.0.0 the mode registered all of tier 3, and tier 3 is not a read-only
-surface: 39 of its actions call a method that changes something, among them
-stopping and upgrading an app, updating a dataset, creating a snapshot or a
-virtual machine, starting a scrub, sending mail, and deleting a static route or
-an NTP server. If you relied on this mode to make a server incapable of changing
+surface: many of its actions call a method that changes something — stopping
+and upgrading an app, updating a dataset, creating a snapshot or a virtual
+machine, starting a scrub, sending mail, and deleting a static route or an NTP
+server are all among them. If you relied on this mode to make a server incapable of changing
 the system, it did not do that before 2.0.0.
 
 An action is classified by what the method it calls actually does, never by its
