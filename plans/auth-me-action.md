@@ -1,6 +1,7 @@
 # Expose the authenticated credential's own roles
 
-**Status:** built, shape confirmed against a live server. Awaiting review.
+**Status:** done. Shipped in #118 (`359dbbd`), shape confirmed against a live
+server before it was built. Not in a release yet; it rides with the next one.
 **Closes:** the open-plan entry on proving a read-only deployment's premise.
 
 ## Why
