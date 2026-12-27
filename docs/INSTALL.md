@@ -60,6 +60,11 @@ The binary embeds Node.js 26 and is self-contained. Linux x64 only.
 
 ### 2. Docker
 
+> **The container image is not public.** The registry rejects an unauthenticated
+> pull, so these commands work only for accounts with access to the package.
+> Use the binary above, or build the image from this repository with
+> `docker build -t sr-truenas-mcp .`. The releases are public; the image is not.
+
 ```bash
 docker pull ghcr.io/staticrevolution-com/sr-truenas-mcp:latest
 
@@ -102,7 +107,8 @@ Run the test suite to confirm a clean build:
 npm test
 ```
 
-Expect `211 passed`.
+Every test should pass. The count grows with each release, so it is not quoted
+here — a number in a document is only ever right on the day it is written.
 
 ## MCP client integration
 
@@ -259,7 +265,7 @@ error. See [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) for common cases.
 Binary: re-run the curl install. The `--version` output will reflect
 the new build.
 
-Docker: `docker pull ghcr.io/staticrevolution-com/sr-truenas-mcp:latest`,
+Docker (image not public — see above): `docker pull ghcr.io/staticrevolution-com/sr-truenas-mcp:latest`,
 then restart your MCP client (or the gateway hosting it).
 
 npm: `npm update -g sr-truenas-mcp`.

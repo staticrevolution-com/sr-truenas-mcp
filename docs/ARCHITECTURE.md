@@ -763,7 +763,9 @@ CI publishes:
   to the npm registry).
 
 A Docker image is published to
-`ghcr.io/staticrevolution-com/sr-truenas-mcp:<tag>` and `:latest`.
+`ghcr.io/staticrevolution-com/sr-truenas-mcp:<tag>` and `:latest`. The package is
+**not public**: an unauthenticated pull is rejected, so the published binary is
+the route for anyone without access to it.
 
 ## CI doc-sync gate
 

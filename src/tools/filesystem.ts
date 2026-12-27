@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { TrueNASClient } from "../client.js";
-import { validateTrueNASPath } from "../validation.js";
+import { validateTrueNASPath, parseFileMode } from "../validation.js";
 import {
   parseEpochSeconds,
   shapeReportingResult,
@@ -157,6 +157,11 @@ export function register(server: McpServer, client: TrueNASClient): void {
     },
     async ({ path, mode }) => {
       const validPath = validateTrueNASPath(path);
+      // Validated even though it is forwarded as a string: an unchecked mode
+      // reached the middleware verbatim, and this action has a DEFAULT, so a
+      // caller who passes a malformed one gets neither their mode nor the
+      // default.
+      if (mode !== undefined) parseFileMode(mode);
       const result = await client.call("filesystem.mkdir", [{ path: validPath, options: { mode } }]);
       // mkdir can report success while the parent dataset is unmounted,
       // leaving nothing on disk (observed live on 26.0.0-BETA.1) — stat back.
@@ -281,8 +286,14 @@ export function register(server: McpServer, client: TrueNASClient): void {
         .string()
         .optional()
         .describe("UNIX permission mode for the file, e.g. '644'. Omit to use the system default."),
+      force: z
+        .boolean()
+        .optional()
+        .describe(
+          "Skip the check that a '.json' path receives parseable JSON. Only needed to write a deliberately partial or non-JSON file to a .json path.",
+        ),
     },
-    async ({ path, content, content_base64, append, mode }) => {
+    async ({ path, content, content_base64, append, mode, force }) => {
       const validPath = validateTrueNASPath(path);
 
       // Requiring exactly one avoids the ambiguity of a caller that sets both
@@ -305,16 +316,41 @@ export function register(server: McpServer, client: TrueNASClient): void {
         }
       }
 
+      // A '.json' path gets its content parsed before the write.
+      //
+      // There is NO WAY TO DELETE A FILE through this server — the middleware
+      // has no unlink-equivalent at all — so the unit of cleanup for a botched
+      // write is the whole dataset. A config file written as unparseable JSON
+      // is therefore not a mistake a caller can take back, and the service
+      // reading it fails at its next start rather than at write time.
+      //
+      // ⚠ CHECKED ON THE DECODED BYTES, not only on `content`. A caller writing
+      // JSON as base64 is exactly the caller whose payload cannot be eyeballed,
+      // so skipping that path would leave the check off where it is needed
+      // most.
+      //
+      // Skipped on `append`, where the fragment is not expected to parse on its
+      // own, and on `force`, for a deliberately partial file.
+      if (/\.json$/i.test(validPath) && !append && !force) {
+        const text = bytes.toString("utf8");
+        try {
+          JSON.parse(text);
+        } catch (err) {
+          throw new Error(
+            `Refusing to write unparseable JSON to ${validPath}: ${(err as Error).message}. ` +
+              `There is no way to delete a file through this server, so a broken config file cannot be taken back — ` +
+              `the unit of cleanup is the whole dataset. Fix the content, or pass force: true to write it anyway.`,
+          );
+        }
+      }
+
       if (bytes.length > MAX_TRANSFER_BYTES) {
         throw new Error(
           `Refusing to write ${bytes.length} bytes: the limit is ${MAX_TRANSFER_BYTES} (16 MiB).`
         );
       }
 
-      const modeValue = mode === undefined ? null : parseInt(mode, 8);
-      if (modeValue !== null && (Number.isNaN(modeValue) || modeValue < 0 || modeValue > 0o7777)) {
-        throw new Error(`Invalid mode ${JSON.stringify(mode)} — expected an octal string such as '644'.`);
-      }
+      const modeValue = mode === undefined ? null : parseFileMode(mode);
 
       const job = await client.putFileContent(validPath, bytes, { append, mode: modeValue });
 
@@ -365,6 +401,9 @@ export function register(server: McpServer, client: TrueNASClient): void {
     async ({ path, mode, uid, gid, recursive, traverse, stripacl }) => {
       const validPath = validateTrueNASPath(path);
       const body: Record<string, unknown> = { path: validPath };
+      // Same check as the other two: this one SETS permissions, so a silently
+      // altered mode is the whole of what the action does.
+      if (mode !== undefined) parseFileMode(mode);
       if (mode !== undefined) body.mode = mode;
       if (uid !== undefined) body.uid = uid;
       if (gid !== undefined) body.gid = gid;
