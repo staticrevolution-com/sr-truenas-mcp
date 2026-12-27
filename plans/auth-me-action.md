@@ -56,8 +56,23 @@ a hazard for the new action, **not** a defect in a shipped one.
 One tier-3 read in the `system` category:
 
 - `system_whoami` — no parameters. Returns the sorted role list, `role_count`,
-  `has_full_admin`, `has_readonly_admin`, `roles_reported`,
-  `method_allowlist_unrestricted`, and a note. Nothing else.
+  `has_full_admin`, `has_readonly_admin`, `method_allowlist_unrestricted` and a
+  note. Nothing else.
+
+⚠ **Every one of those is `null` when the answer could not be read, never
+`false`.** A caller writing `if (!has_full_admin)` must not be told "no" by a
+reply that failed to parse — which is the precise failure this action exists to
+prevent, so returning `false` there would have reproduced it. Four cases count as
+unreadable: an unrecognised wrapper, no `privilege` object, a `null` reply, and a
+list containing non-strings.
+
+⚠ **`method_allowlist_unrestricted` is `null` on an unreadable allowlist too**,
+because `false` there would read as *a fence is in force* — inventing a
+protection nobody established. Where it is readable, `false` means only that no
+wildcard entry was found: `privilege.allowlist` appears in **no published method
+schema** (`ui_allowlist` on `system.general.config` is a list of IP addresses and
+a different field), so the forms that actually restrict a method are undocumented
+and are not inferred.
 
 Built as an **allowlist of the few fields the question needs**, never as the
 upstream record with sensitive names removed — a credential record is the worst

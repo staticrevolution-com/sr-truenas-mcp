@@ -37,13 +37,13 @@ A short version suitable for the README:
 |---|---|---|---|
 | **Language / runtime** | TypeScript (Node.js 26, ~78MB single-file Linux binary) | TypeScript (Node.js) | Go (cross-platform binaries) |
 | **Transport** | WebSocket (`wss://`, JSON-RPC 2.0 / DDP) | REST (`https://`, Bearer token) | WebSocket (`wss://` only — `ws://` revokes the API key) |
-| **Action coverage** | **279 actions**, **17 categories** | ~279 actions, 18 categories | 52 tools, flat |
+| **Action coverage** | **279 actions**, **17 categories** | 278 actions, 18 categories ([`c3b32e0`](https://github.com/spranab/truenas-mcp/commit/c3b32e0eb150809d98efbaae067fc37eb11dc3cf), 2026-12-24) | 52 tools, flat |
 | **MCP tool model** | Single hierarchical `truenas` tool with discovery modes | Single hierarchical `truenas` tool with discovery modes | 52 separate MCP tools (flat `tools/list`) |
 | **ZFS dataset ops** | Create, delete, update, snapshot CRUD, rollback, set-properties, permissions, ACLs | Create, delete, update, snapshot CRUD, rollback (verify per-action) | `create_dataset` and `query_datasets` only |
 | **Replication / cloud sync / cloud backup** | Yes | Yes | None |
 | **iSCSI / certificates / users / groups / cron** | Yes | Yes | None |
 | **Destructive-action safety** | 4-tier classification, two-phase confirm, fail-closed registration | Per-handler `if (!confirm)` checks | Dry-run mode (preview before execute) |
-| **Response filtering for secrets** | Centralized 3-layer filter (57 exact + 9 suffix + 15-entry allowlist) | None | Per-handler hand-crafted masking |
+| **Response filtering for secrets** | Centralized 3-layer filter (58 exact + 9 suffix + 15-entry allowlist) | None | Per-handler hand-crafted masking |
 | **Path & dataset-name validation** | Centralized validators on every filesystem and ZFS-side handler | None | None visible at the helper level |
 | **Tests** | Vitest, **48 test files** | None | 27 (Go test), 6 test files |
 | **CI** | Yes (build + test + audit) | None | Yes (build + test + cross-platform release) |
@@ -144,7 +144,7 @@ sr-truenas-mcp adds:
 - **Two-phase confirmation flow** for tier 1/2 — the first call returns a
   detailed warning as MCP content describing what will be executed; the second
   call with `confirm: true` (and `reason` for tier 1) actually runs.
-- **`src/filters.ts`** — centralized 3-layer secret redaction: 57 exact key
+- **`src/filters.ts`** — centralized 3-layer secret redaction: 58 exact key
   matches (e.g. `password`, `privatekey`, `unixhash`, `salt`, `bindpw`,
   `recovery_codes`), 9 suffix patterns (`_password$`, `_token$`, `_secret$`,
   …), and a 15-entry `NEVER_REDACT` allowlist that preserves benign `*_key`

@@ -65,13 +65,9 @@ export const SENSITIVE_KEYS = new Set<string>([
   "signature",
   "recovery_code",
   "recovery_codes",
-  // A TOTP enrolment URI CONTAINS the shared secret in its query string, so the
-  // URI is the secret. `auth.me` returns one under `two_factor_config`, and no
-  // suffix pattern here matches a name ending `_uri` — `webhook_url` above is
-  // the only other URL-shaped entry, and it is exact. It was null on the system
-  // this was measured against, which is why it needs naming rather than
-  // observing: a rule written from a sample where the field is empty cannot
-  // tell an absent secret from a redacted one.
+  // A TOTP enrolment URI carries the shared secret in its query string, so the
+  // URI is the secret. No suffix pattern here matches a name ending `_uri`, and
+  // it was null on the system it was measured on — hence named, not observed.
   "provisioning_uri",
   // Password hashes
   "unixhash",

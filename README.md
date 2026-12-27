@@ -529,7 +529,7 @@ Short version (full detail in [`COMPARISON.md`](COMPARISON.md)):
 | | sr-truenas-mcp | spranab/truenas-mcp | truenas/truenas-mcp |
 |---|---|---|---|
 | **Transport** | WebSocket | REST | WebSocket |
-| **Action coverage** | 279 (17 categories) | ~279 (18 categories) | 52 flat tools |
+| **Action coverage** | 279 (17 categories) | 278 (18 categories) | 52 flat tools |
 | **ZFS dataset ops** | Full CRUD + snapshots | Full CRUD + snapshots | `create_dataset` and `query_datasets` only |
 | **Safety model** | 4-tier, centralized | Per-handler `confirm` | Dry-run preview |
 | **Response filtering** | Centralized 3-layer | None | Per-handler hand-crafted masking |

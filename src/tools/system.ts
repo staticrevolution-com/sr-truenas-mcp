@@ -53,58 +53,59 @@ export function register(server: McpServer, client: TrueNASClient): void {
 
   server.tool(
     "system_whoami",
-    "Report the roles held by the credential THIS SERVER is authenticating with, so a deployment can prove what its key can do rather than assume it. Returns the roles, whether they include full-administrator or read-only-administrator, and whether an API-method allowlist is in force. Does NOT report the credential itself, its two-factor configuration, or the account's stored preferences.",
+    "Report the roles held by the credential THIS SERVER is authenticating with, so a deployment can prove what its key can do rather than assume it. Returns the roles and whether they include full-administrator or read-only-administrator. A field is null when the answer could not be read — null is NOT 'no'. Does not report the credential itself, its two-factor configuration, or the account's stored preferences.",
     {},
     async () => {
-      const me = (await client.call("auth.me")) as Record<string, unknown>;
+      const reply = await client.call("auth.me");
 
-      // ⚠ This is a CREDENTIAL RECORD, so it is built as an allowlist of the
-      // few fields the roles question needs — never as the upstream record
-      // with sensitive names removed. Measured on TrueNAS 27.0, `auth.me`
-      // also returns `two_factor_config.provisioning_uri` (a TOTP enrolment
-      // URI, which CONTAINS the shared secret), the account's `sid`, and an
-      // `attributes` blob of UI preferences. None of those is in the response
-      // below, and `provisioning_uri` is additionally named in `src/filters.ts`
-      // because a field-name filter that has never heard of it cannot redact
-      // it. It was `null` on the box this was written against — so a rule
-      // derived from observed data alone would have shipped the hole.
-      const privilege = (me.privilege ?? {}) as Record<string, unknown>;
+      // An allowlist of the fields the question needs, not the upstream record
+      // with sensitive names removed: it also carries a TOTP URI, the account
+      // `sid` and a preferences blob, and a field-name filter cannot be trusted
+      // to know every name in a credential record.
+      const me = (typeof reply === "object" && reply !== null ? reply : null) as Record<
+        string,
+        unknown
+      > | null;
+      const privilege = (me?.privilege ?? null) as Record<string, unknown> | null;
 
-      // ⚠ Roles are NOT a plain array. The middleware returns them wrapped as
-      // `{"$set": [...]}`, so a direct read of `privilege.roles` yields an
-      // object and every `includes()` against it silently reports false —
-      // which, for a check asking "does this key have FULL_ADMIN?", is the
-      // reassuring answer. Both shapes are accepted in case the wrapper goes.
-      const rawRoles = privilege.roles;
-      const roles: string[] = Array.isArray(rawRoles)
-        ? (rawRoles as string[])
-        : Array.isArray((rawRoles as Record<string, unknown> | undefined)?.["$set"])
-          ? ((rawRoles as Record<string, string[]>)["$set"] as string[])
-          : [];
+      // Roles arrive wrapped as `{"$set": [...]}`. Read directly, that is an
+      // object, and every `includes()` reports false — the reassuring answer to
+      // "is this key over-privileged?". A plain array is accepted too.
+      const raw = privilege?.roles;
+      const candidate = Array.isArray(raw)
+        ? raw
+        : Array.isArray((raw as Record<string, unknown> | undefined)?.["$set"])
+          ? (raw as Record<string, unknown[]>)["$set"]
+          : null;
+      const roles =
+        candidate !== null && candidate.every((r) => typeof r === "string")
+          ? (candidate as string[])
+          : null;
 
-      const allowlist = privilege.allowlist;
-      const unrestricted =
+      // Unknown is null, never false: a caller testing `!has_full_admin` must
+      // not be told "no" by a reply we failed to parse.
+      const allowlist = privilege?.allowlist;
+      const allowlistReadable =
         Array.isArray(allowlist) &&
-        allowlist.some(
-          (e) =>
-            typeof e === "object" &&
-            e !== null &&
-            (e as Record<string, unknown>).method === "*" &&
-            (e as Record<string, unknown>).resource === "*"
-        );
+        allowlist.every((e) => typeof e === "object" && e !== null && !Array.isArray(e));
+      const unrestricted = !allowlistReadable
+        ? null
+        : (allowlist as Record<string, unknown>[]).some(
+            (e) => e.method === "*" && e.resource === "*"
+          );
 
       const result = {
-        roles: roles.slice().sort(),
-        role_count: roles.length,
-        has_full_admin: roles.includes("FULL_ADMIN"),
-        has_readonly_admin: roles.includes("READONLY_ADMIN"),
-        // An empty list is reported as such rather than silently satisfying
-        // every "does not have X" question asked of it.
-        roles_reported: roles.length > 0,
+        roles: roles === null ? null : roles.slice().sort(),
+        role_count: roles === null ? null : roles.length,
+        has_full_admin: roles === null ? null : roles.includes("FULL_ADMIN"),
+        has_readonly_admin: roles === null ? null : roles.includes("READONLY_ADMIN"),
+        // false means only that no wildcard entry was found. `privilege.allowlist`
+        // appears in no published method schema, so the forms that actually
+        // restrict a method are undocumented and are not inferred here.
         method_allowlist_unrestricted: unrestricted,
         note:
-          roles.length === 0
-            ? "No roles were reported. Treat this as UNKNOWN, not as an absence of privilege — the shape of the upstream reply may have changed."
+          roles === null
+            ? "The role list could not be read. Treat every null field as UNKNOWN, not as an absence of privilege: the shape of the upstream reply may have changed."
             : "Roles describe what the API key may do. This server's read-only mode constrains the server, not the key; the two are independent.",
       };
 

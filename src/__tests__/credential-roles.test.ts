@@ -67,15 +67,26 @@ describe("system_whoami", () => {
     expect(data.has_full_admin).toBe(false);
   });
 
-  it("reports an unreadable role list as UNKNOWN, not as no privilege", async () => {
-    const { data } = await run({ privilege: { roles: { somethingElse: ["X"] } } });
+  // ⚠ The whole point of the action. A caller writing `if (!has_full_admin)`
+  // must not be told "no" by a reply we could not parse, so every unknown is
+  // null and never false. Four ways the roles can be unreadable:
+  it.each([
+    ["an unrecognised wrapper", { privilege: { roles: { somethingElse: ["X"] } } }],
+    ["no privilege object at all", { pw_name: "someone" }],
+    ["a null reply", null],
+    ["non-string entries", { privilege: { roles: { $set: ["DATASET_READ", { nested: true }] } } }],
+  ])("reports %s as UNKNOWN, never as absence of privilege", async (_label, reply) => {
+    const { data } = await run(reply);
 
-    // ⚠ The whole point. `has_full_admin: false` is true of an empty list and
-    // of a list we failed to parse, and only one of those is safe to act on.
-    expect(data.roles_reported).toBe(false);
-    expect(data.role_count).toBe(0);
-    expect(data.has_full_admin).toBe(false);
+    expect(data.has_full_admin).toBeNull();
+    expect(data.has_readonly_admin).toBeNull();
+    expect(data.roles).toBeNull();
+    expect(data.role_count).toBeNull();
     expect(data.note).toMatch(/UNKNOWN/);
+
+    // The distinction that matters: null is falsy, so a careless check still
+    // reads it as "no". It must be distinguishable from a genuine false.
+    expect(data.has_full_admin).not.toBe(false);
   });
 
   it("returns none of the credential record's sensitive or bulky fields", async () => {
@@ -86,17 +97,36 @@ describe("system_whoami", () => {
     expect(text).not.toContain("otpauth://");
     expect(text).not.toContain("S-1-5-21");
     expect(text).not.toContain("ix-dark");
+    expect(data.roles_reported).toBeUndefined();
     for (const k of ["sid", "attributes", "two_factor_config", "pw_name", "pw_uid", "privilege"]) {
       expect(Object.keys(data)).not.toContain(k);
     }
   });
 
-  it("names whether an API-method allowlist is in force", async () => {
+  it("recognises the wildcard allowlist entry the middleware really sends", async () => {
     expect((await run(LIVE_SHAPE)).data.method_allowlist_unrestricted).toBe(true);
-    const fenced = await run({
-      privilege: { roles: { $set: ["DATASET_READ"] }, allowlist: [{ method: "pool.query", resource: "*" }] },
+  });
+
+  it("reports an unreadable allowlist as UNKNOWN, not as a fence in force", async () => {
+    // ⚠ `false` would read as "something is restricting this key", which is the
+    // dangerous direction: it invents a protection that was never established.
+    for (const allowlist of [undefined, "not-an-array", [["nested"]], [null]]) {
+      const { data } = await run({ privilege: { roles: { $set: ["DATASET_READ"] }, allowlist } });
+      expect(data.method_allowlist_unrestricted).toBeNull();
+    }
+  });
+
+  it("reports a readable allowlist with no wildcard entry as not-unrestricted", async () => {
+    // ⚠ The restricting forms are NOT documented. `privilege.allowlist` appears
+    // in no published method schema — `ui_allowlist` on system.general.config is
+    // a list of IP addresses and a different field — so this asserts only what
+    // can be defended: no wildcard entry was found. It does not assert that
+    // such an entry fences anything, and no realistic restricting shape is
+    // invented here.
+    const { data } = await run({
+      privilege: { roles: { $set: ["DATASET_READ"] }, allowlist: [{ method: "CALL", resource: "pool.query" }] },
     });
-    expect(fenced.data.method_allowlist_unrestricted).toBe(false);
+    expect(data.method_allowlist_unrestricted).toBe(false);
   });
 });
 
