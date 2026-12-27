@@ -71,7 +71,7 @@ describe("a write carrying an unknown parameter is refused, not run without it",
   });
 });
 
-describe("a read is not refused for it", () => {
+describe("a read is not refused for it, but the caller is told", () => {
   it("runs, because a stray key cannot damage a read", async () => {
     const { client, calls } = spyClient();
     const reg = buildRegistry(client);
@@ -79,6 +79,75 @@ describe("a read is not refused for it", () => {
 
     expect(codeOf(out)).toBeUndefined();
     expect(calls.length).toBeGreaterThan(0);
+  });
+
+  // ⚠ Dropping a key in silence on a read is the same failure in a quieter
+  // form: a misspelled filter on a list action returns EVERYTHING and looks
+  // exactly like the filtered answer that was asked for. A debug log does not
+  // reach the caller, so the note travels with the result.
+  it("attaches a note naming the ignored and the accepted parameters", async () => {
+    const reg = buildRegistry(spyClient().client);
+    const out = await reg.execute("storage", "dataset_get", { id: "tank", recurse: true });
+    const note = textOf(out);
+
+    expect(note).toMatch(/IGNORED PARAMETER\(S\)/);
+    expect(note).toMatch(/recurse/);
+    expect(note).toMatch(/NOT narrowed/);
+    // It says what the action does accept, so the next call is fixable.
+    expect(note).toMatch(/Accepted parameter\(s\)/);
+  });
+
+  it("says nothing when every parameter is declared", async () => {
+    const reg = buildRegistry(spyClient().client);
+    const out = await reg.execute("storage", "dataset_get", { id: "tank" });
+    expect(textOf(out)).not.toMatch(/IGNORED PARAMETER/);
+  });
+
+  it("leaves the handler's own payload parseable, in its own block", async () => {
+    const reg = buildRegistry(spyClient().client);
+    const out = (await reg.execute("storage", "dataset_get", { id: "tank", recurse: true })) as {
+      content: Array<{ text: string }>;
+    };
+
+    // The note is appended as a separate block, so the first block is still
+    // the handler's JSON and a machine caller can parse it unchanged.
+    expect(out.content.length).toBeGreaterThan(1);
+    expect(() => JSON.parse(out.content[0].text)).not.toThrow();
+    expect(out.content[out.content.length - 1].text).toMatch(/IGNORED PARAMETER/);
+  });
+
+  it("bounds the names in the note too", async () => {
+    const reg = buildRegistry(spyClient().client);
+    const params: Record<string, unknown> = { id: "tank" };
+    for (let i = 0; i < 40; i++) params[`bogus${i}`] = 1;
+    expect(textOf(await reg.execute("storage", "dataset_get", params))).toMatch(/and 30 more/);
+  });
+});
+
+describe("a doomed write is refused before anyone is asked to approve it", () => {
+  // ⚠ The check used to sit after the confirmation gates, so an unconfirmed
+  // tier 1 call with a typo got the normal warning — or a PERSON was asked to
+  // approve a wipe that the next call would refuse anyway.
+  it("refuses an unconfirmed tier 1 call, asks nobody, and reads no state", async () => {
+    const { client, calls } = spyClient();
+    const approver = vi.fn();
+    const reg = buildRegistry(client, { approver: { approve: approver } as never });
+
+    const out = await reg.execute("disk", "disk_wipe", { dev: "sda", mode: "QUICK" });
+
+    expect(codeOf(out)).toBe("unknown_parameter");
+    // Nobody was asked, and nothing was read to ask them with.
+    expect(approver).not.toHaveBeenCalled();
+    expect(calls).toHaveLength(0);
+  });
+
+  it("the same call without the stray key still warns as before", async () => {
+    const reg = buildRegistry(spyClient().client);
+    const out = await reg.execute("disk", "disk_wipe", { dev_name: "sda", mode: "QUICK" });
+
+    expect(codeOf(out)).not.toBe("unknown_parameter");
+    expect(textOf(out)).toMatch(/disk_wipe/);
+    expect(textOf(out)).toMatch(/confirm/i);
   });
 });
 

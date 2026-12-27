@@ -42,21 +42,25 @@ const MINTED = 'confirm_token: "';
 // ═══════════════════════════════════════════════════════════════════
 
 describe("#86 — disk_wipe with the wrong parameter name", () => {
-  it('{"dev": "sda"} names dev_name and mints no token', async () => {
+  // ⚠ CHANGED IN 2.0.0, and the issue's intent is better served than before.
+  // `disk_wipe` declares `dev_name`, so `{dev: "sda"}` is now refused as an
+  // unknown parameter BEFORE any state is read or any warning is composed. #86
+  // asked that the caller be told which parameter is wrong instead of being
+  // told the state was unreadable; it now learns that one step earlier, and
+  // nobody is asked to approve a wipe that was going to be refused.
+  it('{"dev": "sda"} is refused by name, reads no state and mints no token', async () => {
     const reg = buildRegistry(quietClient());
-    const out = text(await reg.execute("disk", "disk_wipe", { dev: "sda" }));
+    const result = await reg.execute("disk", "disk_wipe", { dev: "sda" });
+    const refusal = result as { code?: string; rejected?: string[]; accepted?: string[] };
+    const out = text(result);
 
-    // Still a warning — the tier gate is not what is wrong here.
-    expect(out).toContain("HIGH-RISK OPERATION: disk_wipe");
+    expect(refusal.code).toBe("unknown_parameter");
+    expect(refusal.rejected).toEqual(["dev"]);
+    expect(refusal.accepted).toContain("dev_name");
 
-    // The defect: this must no longer read as a bound approval.
+    // No approval was ever offered, so there is nothing to mistake for a bound one.
     expect(out).not.toContain(MINTED);
     expect(out).not.toContain("State at the time of this warning:");
-
-    // And the two reasons for an absent state block are now distinguishable.
-    expect(out).toContain("COULD NOT BE READ");
-    expect(out).toContain("dev_name");
-    expect(out).toMatch(/not .*"dev"|not "dev"/);
   });
 
   it("the correcting call still produces the state block and a token (positive control)", async () => {
@@ -203,7 +207,10 @@ describe("#86 — a failed probe is not reported as a missing hook", () => {
     // the cases above: no two of these read the same.
     const reg = buildRegistry(quietClient());
     const bound = text(await reg.execute("disk", "disk_wipe", { dev_name: "sda" }));
-    const unbindable = text(await reg.execute("disk", "disk_wipe", { dev: "sda" }));
+    // A DECLARED parameter that still cannot identify the disk. `{dev: "sda"}`
+    // was used here until 2.0.0; it is now refused as an unknown parameter
+    // before any state is read, so it no longer exercises this path.
+    const unbindable = text(await reg.execute("disk", "disk_wipe", { mode: "QUICK" }));
     const noHook = text(await reg.execute("storage", "snapshot_delete", { id: "tank/x@s" }));
     expect(new Set([bound, unbindable, noHook]).size).toBe(3);
     expect(bound.includes(MINTED)).toBe(true);

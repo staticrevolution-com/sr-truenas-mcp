@@ -392,9 +392,16 @@ handled by what the action does:
   without it, which is indistinguishable from the parameter having taken
   effect — a misspelled `append` on a file write overwrote the file and
   reported success.
-- **An action that only reads proceeds**, and the parameter is ignored. A stray
-  parameter cannot damage a read, and refusing one would break callers that
-  explore the surface.
+- **An action that only reads proceeds, and says so.** The result carries a note
+  naming the ignored parameters and the ones the action accepts, in a block of
+  its own so the payload stays parseable. A stray parameter cannot damage a
+  read, and refusing one would break callers that explore the surface — but a
+  misspelled filter on a list action returns everything and looks exactly like
+  the filtered answer, so the caller is told rather than left to assume.
+
+A write is refused **before the confirmation step**, so nobody is asked to
+approve a call that would be refused anyway, and no live state is read to
+compose a warning for one.
 
 A refusal names the parameters it rejected and the ones the action accepts, and
 is returned as an error result with `structuredContent.code` set to
@@ -402,8 +409,10 @@ is returned as an error result with `structuredContent.code` set to
 
 Refused writes are logged at `warn`. Set `TRUENAS_LOG_LEVEL=warn` (or lower) to
 see them; the default is `error`, which hides them. The log line carries the
-action and the parameter **names** only — never values, since a value may be a
-credential and a name cannot be.
+action and the parameter **names** only; values are never logged. The names are
+the caller's own text, so they are bounded before being echoed or logged:
+control characters stripped, each name capped, the list capped and the overflow
+counted.
 
 The server's own control fields — `confirm`, `reason`, `confirm_token` and
 `detail` — are never treated as unknown parameters, so a confirmation is not
