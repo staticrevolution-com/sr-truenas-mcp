@@ -65,6 +65,10 @@ export const SENSITIVE_KEYS = new Set<string>([
   "signature",
   "recovery_code",
   "recovery_codes",
+  // A TOTP enrolment URI carries the shared secret in its query string, so the
+  // URI is the secret. No suffix pattern here matches a name ending `_uri`, and
+  // it was null on the system it was measured on — hence named, not observed.
+  "provisioning_uri",
   // Password hashes
   "unixhash",
   "smbhash",

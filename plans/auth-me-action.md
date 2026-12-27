@@ -1,6 +1,6 @@
 # Expose the authenticated credential's own roles
 
-**Status:** designed, not started. Next small item after 2.0.0.
+**Status:** built, shape confirmed against a live server. Awaiting review.
 **Closes:** the open-plan entry on proving a read-only deployment's premise.
 
 ## Why
@@ -27,18 +27,56 @@ left. A premise nothing measures is an assertion.
 roles. No registered action exposes it; the middleware publishes it and this
 server simply does not ask.
 
-⚠ **Confirm the shape against the live box before building**, and against the
-version in use — this server already carries one case (`disk.query`'s `pool`
-field) where a documented field is present and useless, and one
-(`pool.dataset.query` omitting `ix-apps`) where the obvious call does not see
-what it appears to. Do not design the response filter from the method name.
+✅ **Shape confirmed against a live TrueNAS 27.0 before building.** Two things
+the method name would not have told anyone, and neither would reading the docs:
 
-## Shape
+⚠ **The roles are not a plain array.** They arrive wrapped as
+`privilege.roles` → `{"$set": [...]}`. A direct read of `privilege.roles` yields
+an **object**, so every `includes("FULL_ADMIN")` against it returns `false` —
+and for a check asking whether a key is over-privileged, `false` is the
+reassuring answer. The handler accepts both shapes and reports an unrecognised
+one as unknown rather than as empty.
+
+⚠ **The reply carries a TOTP enrolment URI.** `two_factor_config.provisioning_uri`
+is an `otpauth://` URI whose query string **contains the shared secret**, so the
+URI *is* the secret. It was **`null`** on the system this was measured against —
+which is the whole lesson: a filter rule derived from observed replies alone
+would have been written, tested green, and shipped the hole, because the field
+that needed covering was empty in the sample. It is now named explicitly in
+`src/filters.ts`, where no suffix pattern reached it (`webhook_url` was the only
+other URL-shaped entry, and it is exact).
+
+The reply also carries the account's `sid` and an `attributes` blob of UI
+preferences. None of this is reachable through any other registered action —
+`user.query` returns only the boolean `twofactor_auth_configured` — so this was
+a hazard for the new action, **not** a defect in a shipped one.
+
+## Shape, as built
 
 One tier-3 read in the `system` category:
 
-- `system_whoami` — no parameters. Returns the credential's roles, its kind
-  (API key or user), and whether it is privileged, and nothing else.
+- `system_whoami` — no parameters. Returns the sorted role list, `role_count`,
+  `has_full_admin`, `has_readonly_admin`, `method_allowlist_unrestricted` and a
+  note. Nothing else.
+
+⚠ **Every one of those is `null` when the answer could not be read, never
+`false`.** A caller writing `if (!has_full_admin)` must not be told "no" by a
+reply that failed to parse — which is the precise failure this action exists to
+prevent, so returning `false` there would have reproduced it. Four cases count as
+unreadable: an unrecognised wrapper, no `privilege` object, a `null` reply, and a
+list containing non-strings.
+
+⚠ **`method_allowlist_unrestricted` is `null` on an unreadable allowlist too**,
+because `false` there would read as *a fence is in force* — inventing a
+protection nobody established. Where it is readable, `false` means only that no
+wildcard entry was found: `privilege.allowlist` appears in **no published method
+schema** (`ui_allowlist` on `system.general.config` is a list of IP addresses and
+a different field), so the forms that actually restrict a method are undocumented
+and are not inferred.
+
+Built as an **allowlist of the few fields the question needs**, never as the
+upstream record with sensitive names removed — a credential record is the worst
+possible place to rely on a field-name filter having heard of everything in it.
 
 **Named for what it answers, not for the method it calls.** `auth_me` would read
 as an authentication action and invite someone to look for `auth_login` beside

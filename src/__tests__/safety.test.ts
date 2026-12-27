@@ -111,12 +111,12 @@ describe("Safety tier map", () => {
     expect(tier2.length).toBeLessThanOrEqual(110);
   });
 
-  it("tier map has 286 total entries (all actions classified)", () => {
-    expect(tieredActions.size).toBe(286);
+  it("tier map has 287 total entries (all actions classified)", () => {
+    expect(tieredActions.size).toBe(287);
   });
 
-  it("registered actions = 286 - 8 blocked = 278", () => {
-    expect(registeredActions.size).toBe(278);
+  it("registered actions = 287 - 8 blocked = 279", () => {
+    expect(registeredActions.size).toBe(279);
   });
 
   it("every tier value is a valid SafetyTier", () => {

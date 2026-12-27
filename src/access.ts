@@ -311,6 +311,7 @@ export const ACTION_ACCESS: Record<string, ActionAccess> = {
   system_general_update: "write",
   system_info: "read",
   system_mcp_version: "read", // (none: local build string)
+  system_whoami: "read", // auth.me
   system_ntp_server_create: "write",
   system_ntp_server_delete: "write",
   system_ntp_servers: "read",

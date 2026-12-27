@@ -80,7 +80,7 @@ GitHub releases include pre-built `sr-truenas-mcp-linux-x64.tar.gz` with SHA256 
 
 ## Architecture
 
-Single MCP tool (`truenas`) with hierarchical discovery: 278 active actions across 17 categories, exposed through 4 modes (list categories, list actions, describe actions in full via `detail: true`, execute).
+Single MCP tool (`truenas`) with hierarchical discovery: 279 active actions across 17 categories, exposed through 4 modes (list categories, list actions, describe actions in full via `detail: true`, execute).
 
 **Transport**: WebSocket JSON-RPC 2.0 (DDP protocol) at `wss://{host}/websocket`.
 
@@ -95,7 +95,7 @@ Single MCP tool (`truenas`) with hierarchical discovery: 278 active actions acro
 - An optional **dataset fence** (`TRUENAS_DATASET_FENCE`, `src/fence.ts`) limits a process to a set of datasets, for a separately-registered narrow backend. Off unless set, and unset changes nothing. Default-deny in three dimensions — allowed ACTIONS, allowed PARAMETERS per action, and five flags refused everywhere (`recursive`, `recursive_clones`, `force`, `acknowledge_consumers`, `acknowledge_snapshot_destruction`) — so an action or parameter added later is refused without an edit here. The gate is the FIRST statement of `execute()`, ahead of `readState()`, because the fingerprint probes read live state using the caller's dataset. Matching is by path component, so `_fenced-x` is not inside `_fenced` and the prefix itself is not inside itself. Lists are bounded on the RESULT, not the query: both list filters are optional and absent means everything, and an unattributable payload is withheld. A fenced process registers **no MCP resources** — they hold their own client calls, bypass the registry, and one of them lists every dataset on the box. Fails closed at boot, including when fence data is set with the mode unset
 - Fail-closed: unclassified actions rejected at registration
 - Runtime Zod validation wraps every handler
-- Response filtering (layered matcher: 57 exact keys + 9 suffix patterns + 15-entry NEVER_REDACT allowlist; see `src/filters.ts`) on all returns
+- Response filtering (layered matcher: 58 exact keys + 9 suffix patterns + 15-entry NEVER_REDACT allowlist; see `src/filters.ts`) on all returns
 - Value-level scrubbing of credential-shaped literals on every string leaf AND on non-JSON text (middleware errors used to pass through verbatim). Known credential FORMATS only — no entropy or length heuristic, because measured against 6.2 MB of real read output a hex-32 rule fires 51× and a base64-40 rule 500× on image digests and internal ids. One length-shaped exception (the TrueNAS API key), named in a test
 - A response cap (`TRUENAS_MAX_RESPONSE_BYTES`, default 256 KiB, 0 disables) that WITHHOLDS rather than truncates, since truncated JSON can parse as something smaller that looks complete. Scrub runs BEFORE the cap: cutting first leaves a credential straddling the cut unmatched. `filesystem_get` is exempt — its caller sets `max_bytes`. A withheld response is an **error result**: `isError: true` plus `structuredContent` `{code: "response_withheld", action, bytes, limit}`, because the caller got no data. A machine caller must branch on that, never on the refusal text — the prose is for a reader. A confirm-gate warning is deliberately NOT an error, and does not traverse the cap at all
 - Live in-use refusals on the widest-blast-radius actions: `dataset_delete`, `pool_export`, `snapshot_rollback` and `disk_wipe` ask what depends on the target before acting, name every dependant, and require a named acknowledgement (`acknowledge_consumers` / `acknowledge_pool_member`) to proceed
@@ -128,7 +128,7 @@ Single MCP tool (`truenas`) with hierarchical discovery: 278 active actions acro
 | 0 — Blocked | Never registered | 8 | `system_reboot`, `truenas_api_call`, `cronjob_create` |
 | 1 — Confirm+Reason | `confirm: true` + `reason: "string"` | 20 | `pool_export`, `disk_wipe`, `dataset_delete`, `user_create`, `ssh_config_update` |
 | 2 — Confirm | `confirm: true` | 95 | `service_stop`, `snapshot_delete`, `smb_share_create`, `iscsi_extent_create`, `replication_run` |
-| 3 — Open | None | 163 | All reads, safe queries |
+| 3 — Open | None | 164 | All reads, safe queries |
 
 Full tier assignments in `src/safety.ts`. 32 handlers also have in-handler `confirm` checks as defense-in-depth.
 
@@ -156,7 +156,7 @@ The LLM receives the warning as a normal tool response, presents it to the user,
 
 ### Response Filtering
 
-All handler and resource responses pass through `filterSensitiveFields()`, a 3-tier matcher: 57 exact keys (e.g. `password`, `privatekey`, `unixhash`, `salt`, `bindpw`, `recovery_codes`), 9 suffix patterns (`_password$`, `_token$`, `_secret$`, `_passphrase$`, `_seed$`, `_private_key$`, `_credentials$`, `_pin$`, `_passwd$`), and a 15-entry `NEVER_REDACT` allowlist that preserves benign `*_key` identifiers (`id_key`, `pool_key`, `vdev_key`, `device_key`), password-policy descriptors (`password_disabled`, `last_password_change`, `ssh_password_enabled`, …), and public-key material (`public_key`, `sshpubkey`, `authorized_keys`). Allowlist wins over both exact and suffix.
+All handler and resource responses pass through `filterSensitiveFields()`, a 3-tier matcher: 58 exact keys (e.g. `password`, `privatekey`, `unixhash`, `salt`, `bindpw`, `recovery_codes`), 9 suffix patterns (`_password$`, `_token$`, `_secret$`, `_passphrase$`, `_seed$`, `_private_key$`, `_credentials$`, `_pin$`, `_passwd$`), and a 15-entry `NEVER_REDACT` allowlist that preserves benign `*_key` identifiers (`id_key`, `pool_key`, `vdev_key`, `device_key`), password-policy descriptors (`password_disabled`, `last_password_change`, `ssh_password_enabled`, …), and public-key material (`public_key`, `sshpubkey`, `authorized_keys`). Allowlist wins over both exact and suffix.
 
 Handlers serialize their payload into `content[].text` *before* the registry sees it, so the registry's `filterToolResult` re-parses each JSON text block, runs `filterSensitiveFields` over the parsed data, and re-serializes (non-JSON text — confirm-gate warnings — passes through). Resource handlers filter the raw data before stringifying, so they redact directly.
 

@@ -106,6 +106,23 @@ describe("Doc-sync drift gate (B7)", () => {
       expect(claimed).toBe(actual);
     });
 
+    // ⚠ CLAUDE.md was the only file this count was checked in, and COMPARISON.md
+    // states it twice in different wording — so both sat stale through a change
+    // that the CLAUDE.md gate caught immediately. A claim stated in three places
+    // and checked in one is two claims with no gate.
+    it("every stated exact-key count matches SENSITIVE_KEYS, in every file", () => {
+      const actual = countSetEntries(filtersText, "SENSITIVE_KEYS");
+      const comparisonMd = read(resolve(REPO, "COMPARISON.md"));
+      const stated = [
+        ...claudeMd.matchAll(/(\d+) exact keys/g),
+        ...comparisonMd.matchAll(/(\d+) exact(?: key)?/g),
+      ].map((m) => Number(m[1]));
+
+      // A pattern that matches nothing would pass this silently.
+      expect(stated.length).toBeGreaterThanOrEqual(4);
+      for (const n of stated) expect(n).toBe(actual);
+    });
+
     it("CLAUDE.md suffix-patterns claim matches SUFFIX_PATTERNS array length", () => {
       const actual = countSuffixPatterns(filtersText);
       const claimed = extractNumber(claudeMd, "suffix-patterns", /(\d+) suffix patterns/);
