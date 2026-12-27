@@ -2,6 +2,33 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { TrueNASClient } from "../client.js";
 import { validateTrueNASPath, parseFileMode } from "../validation.js";
+
+/**
+ * Where a JSON parse failed, WITHOUT any of what failed to parse.
+ *
+ * ⚠ `JSON.parse`'s own message quotes the input. Current V8 emits
+ * `Unexpected token 'S', "…30 characters of the document…" is not valid JSON`
+ * for a document that is not JSON at all, and the shorter forms still name the
+ * offending character. A config file is exactly the kind of file that holds a
+ * password, so passing that message through would put file content — possibly a
+ * credential — into a refusal, a log and a transcript.
+ *
+ * So nothing from the message is reused. The byte offset is extracted if V8
+ * reported one and the line and column are counted here; when it reported none,
+ * the refusal says only that the document does not parse. A position is enough
+ * to find the mistake in a file the caller already has.
+ */
+function jsonErrorLocation(err: unknown, text: string): string {
+  const message = err instanceof Error ? err.message : "";
+  const at = /at position (\d+)/.exec(message);
+  if (!at) return "the content is not valid JSON";
+
+  const offset = Math.min(Number(at[1]), text.length);
+  const before = text.slice(0, offset);
+  const line = before.split("\n").length;
+  const column = offset - (before.lastIndexOf("\n") + 1) + 1;
+  return `the content is not valid JSON (line ${line}, column ${column}, byte offset ${offset})`;
+}
 import {
   parseEpochSeconds,
   shapeReportingResult,
@@ -337,7 +364,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
           JSON.parse(text);
         } catch (err) {
           throw new Error(
-            `Refusing to write unparseable JSON to ${validPath}: ${(err as Error).message}. ` +
+            `Refusing to write unparseable JSON to ${validPath}: ${jsonErrorLocation(err, text)}. ` +
               `There is no way to delete a file through this server, so a broken config file cannot be taken back — ` +
               `the unit of cleanup is the whole dataset. Fix the content, or pass force: true to write it anyway.`,
           );

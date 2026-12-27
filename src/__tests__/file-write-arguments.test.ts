@@ -220,3 +220,103 @@ describe("a .json path is not given content that does not parse", () => {
     ).rejects.toThrow(/force: true/);
   });
 });
+
+/**
+ * ⚠ `JSON.parse`'s own message quotes the input. A `.json` file is exactly the
+ * kind that holds a password, so the refusal must carry a LOCATION and nothing
+ * from the document.
+ */
+describe("the refusal does not repeat the file's content", () => {
+  // Chosen to hit the form that quotes most: a document that is not JSON at all
+  // produces `Unexpected token 'S', "…" is not valid JSON` with ~30 characters
+  // of the input inlined.
+  const MARKER = "hunter2-SECRETMARKER-do-not-echo";
+
+  const brokenDocs = [
+    ["not JSON at all", MARKER],
+    ["a truncated object", `{"password": "${MARKER}"`],
+    ["a trailing comma", `{\n  "password": "${MARKER}",\n}`],
+    ["trailing junk after a valid document", `{"a":1}{"password":"${MARKER}"}`],
+  ] as const;
+
+  for (const [shape, doc] of brokenDocs) {
+    it(`says nothing from the document — ${shape}, as text`, async () => {
+      const { client, writes } = writeSpy();
+      const reg = buildRegistry(client);
+      let caught = "";
+      await reg
+        .execute("filesystem", "filesystem_put", {
+          path: "/mnt/tank/config.json",
+          content: doc,
+          confirm: true,
+        })
+        .catch((e: Error) => {
+          caught = e.message;
+        });
+
+      expect(caught).toMatch(/not valid JSON/);
+      expect(caught).not.toContain(MARKER);
+      expect(caught).not.toContain("hunter2");
+      expect(caught).not.toContain("SECRETMARKER");
+      expect(writes).toHaveLength(0);
+    });
+
+    it(`says nothing from the document — ${shape}, as base64`, async () => {
+      const { client, writes } = writeSpy();
+      const reg = buildRegistry(client);
+      let caught = "";
+      await reg
+        .execute("filesystem", "filesystem_put", {
+          path: "/mnt/tank/config.json",
+          content_base64: b64(doc),
+          confirm: true,
+        })
+        .catch((e: Error) => {
+          caught = e.message;
+        });
+
+      expect(caught).toMatch(/not valid JSON/);
+      expect(caught).not.toContain(MARKER);
+      expect(caught).not.toContain("SECRETMARKER");
+      expect(writes).toHaveLength(0);
+    });
+  }
+
+  // A positive control: without it, a refusal that said nothing at all would
+  // pass every assertion above.
+  it("still says WHERE, so the mistake is findable in a file the caller has", async () => {
+    const { client } = writeSpy();
+    const reg = buildRegistry(client);
+    let caught = "";
+    await reg
+      .execute("filesystem", "filesystem_put", {
+        path: "/mnt/tank/config.json",
+        content: `{\n  "password": "${MARKER}",\n}`,
+        confirm: true,
+      })
+      .catch((e: Error) => {
+        caught = e.message;
+      });
+
+    expect(caught).toMatch(/line \d+/);
+    expect(caught).toMatch(/column \d+/);
+    expect(caught).toMatch(/byte offset \d+/);
+  });
+
+  it("names the path, which is the caller's own argument and not file content", async () => {
+    const { client } = writeSpy();
+    const reg = buildRegistry(client);
+    let caught = "";
+    await reg
+      .execute("filesystem", "filesystem_put", {
+        path: "/mnt/tank/config.json",
+        content: MARKER,
+        confirm: true,
+      })
+      .catch((e: Error) => {
+        caught = e.message;
+      });
+
+    expect(caught).toContain("/mnt/tank/config.json");
+  });
+});
