@@ -79,8 +79,8 @@ release; each is listed with what to do instead.
   `vite`, `tar`, `unzipper` and `semver` are build and test tooling and are not
   installed in either shipped artifact. `hono` is a dependency of the MCP SDK: it
   **is installed in the container image**, which runs `npm ci --omit=dev`, but it
-  is not loaded by the server — the image's entrypoint runs the bundle, and the
-  bundle does not contain it. The standalone binary does not contain it either.
+  is not loaded by either entry point, because the server speaks stdio and the
+  SDK's HTTP transports are never imported.
 
 ### Documentation
 
