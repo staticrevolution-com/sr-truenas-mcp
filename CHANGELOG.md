@@ -74,9 +74,13 @@ release; each is listed with what to do instead.
 
 - Dependency advisories cleared: `vite` to 7.3.8, `tar` to 8.2.2 (through
   `@yao-pkg/pkg` 6.27.0), `unzipper` to 0.12.5, `hono` to 4.13.28 and `semver`
-  to 7.8.6. None of the five reaches the shipped artifact — they are build and
-  test tooling — so the exposure was to this repository's own build rather than
-  to anything a deployment runs.
+  to 7.8.6.
+
+  `vite`, `tar`, `unzipper` and `semver` are build and test tooling and are not
+  installed in either shipped artifact. `hono` is a dependency of the MCP SDK: it
+  **is installed in the container image**, which runs `npm ci --omit=dev`, but it
+  is not loaded by the server — the image's entrypoint runs the bundle, and the
+  bundle does not contain it. The standalone binary does not contain it either.
 
 ### Documentation
 
