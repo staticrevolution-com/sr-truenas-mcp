@@ -44,11 +44,18 @@ function countSetEntries(text, varName) {
 }
 
 function countSuffixPatterns(text) {
-  const re = /export const SUFFIX_PATTERNS:[^=]*=\s*\[([\s\S]*?)\]/;
-  const m = text.match(re);
+  // Line comments are stripped BEFORE the body is extracted, not after. The
+  // extraction is non-greedy up to the terminator, so a stray `]` anywhere in
+  // the body -- a character class in a pattern, or merely the word in a comment
+  // -- truncates it and the count silently DROPS. Measured: adding ONE pattern
+  // whose comment mentioned a character class took this from 9 to 7, i.e. it
+  // reported two patterns having been REMOVED by an edit that added one. A
+  // doc count updated to match that would have left the gate green and the
+  // docs wrong, which is the one outcome this gate exists to prevent.
+  const stripped = text.replace(/\/\/[^\n]*/g, "");
+  const m = stripped.match(/export const SUFFIX_PATTERNS:[^=]*=\s*\[([\s\S]*?)\];/);
   if (!m) return null;
-  const body = m[1].replace(/\/\/[^\n]*/g, "");
-  const matches = body.match(/\/[^/\n]+\/[a-z]*/g);
+  const matches = m[1].match(/\/[^/\n]+\/[a-z]*/g);
   return matches ? matches.length : 0;
 }
 

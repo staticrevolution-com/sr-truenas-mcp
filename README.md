@@ -117,8 +117,8 @@ action without making a classification decision.
 
 **Centralized response filtering.** Every handler return value passes
 through `filterSensitiveFields` in `src/filters.ts` before reaching the
-MCP transport. Three layers: 57 exact key matches (`password`,
-`privatekey`, `unixhash`, `salt`, …), 9 suffix patterns (`_password$`,
+MCP transport. Three layers: 58 exact key matches (`password`,
+`privatekey`, `unixhash`, `salt`, …), 10 suffix patterns (`_password$`,
 `_token$`, `_secret$`, …), and a 15-entry allowlist that protects
 benign `*_key` identifiers (`id_key`, `pool_key`, `vdev_key`),
 password-policy descriptors, and public-key material. The allowlist

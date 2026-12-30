@@ -81,10 +81,10 @@ export const SENSITIVE_KEYS = new Set<string>([
 ]);
 
 /**
- * Suffix patterns catch new/unknown sensitive fields without requiring an
- * exact-list update. Anchored at end with leading underscore to avoid
- * over-matching (e.g. `_key$` is intentionally absent — id_key, pool_key,
- * vdev_key are not secrets).
+ * Key-NAME patterns, catching new/unknown sensitive fields without requiring an
+ * exact-list update. Most are anchored at the end with a leading underscore to
+ * avoid over-matching (e.g. `_key$` is intentionally absent — id_key, pool_key,
+ * vdev_key are not secrets). One is anchored at both ends; see its comment.
  */
 export const SUFFIX_PATTERNS: RegExp[] = [
   /_password$/i,
@@ -94,6 +94,33 @@ export const SUFFIX_PATTERNS: RegExp[] = [
   /_secret$/i,
   /_seed$/i,
   /_private_key$/i,
+  // SSH host private keys: `host_dsa_key`, `host_ecdsa_key`, `host_ed25519_key`,
+  // `host_rsa_key`. Upstream marks a certificate's `privatekey`, and every
+  // cloud-credential attribute, as secret so the value never leaves the server.
+  // It does not mark these, so this record really does carry key material.
+  //
+  // ⚠ And the value layer could not see it. The service stores each key as the
+  // base64 encoding of the whole key file, so the value holds no `-----BEGIN`
+  // header and the PEM patterns never matched. Until this rule existed these
+  // four fields had NO cover of any kind: not the name layer, which lacked
+  // them, and not the value layer, which was looking for the wrong form. The
+  // `base64-encoded private key file` value pattern now covers the other side.
+  // Both layers are needed, because either one alone has been wrong here.
+  //
+  // Anchored at BOTH ends, unlike every other rule here, and that is the point:
+  // the same record carries `host_ecdsa_key_pub` and `host_ecdsa_key_cert_pub`,
+  // which are PUBLIC and must survive. A bare `_key$` rule would take those with
+  // it, along with the benign `*_key` identifiers the allowlist exists for —
+  // which is why `_key$` is still absent. Requiring an algorithm segment also
+  // leaves `host_key` to the exact list, where it already is.
+  //
+  // `\w+` rather than a `[...]` character class on purpose: the counters in
+  // `scripts/audit-counts.mjs` and `doc-sync.test.ts` capture this array with
+  // a non-greedy `[\s\S]*?` up to the first `]`, so a class here truncates the
+  // body and the count silently drops — it went 9 -> 7, and had the docs been
+  // updated to match, the gate would have passed while the docs lied. The test
+  // `counter agrees with the array itself` now pins that.
+  /^host_\w+_key$/i,
   /_credentials$/i,
   /_pin$/i,
 ];
@@ -186,6 +213,28 @@ export const SECRET_VALUE_PATTERNS: { name: string; pattern: RegExp }[] = [
   {
     name: "private key header",
     pattern: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g,
+  },
+  // A private key FILE, base64-encoded whole. Not a theoretical shape: the SSH
+  // service stores each host key by reading the file and encoding it
+  // (`base64.b64encode(f.read())`) and hands that string back on read, so the
+  // armour the two patterns above look for is NOT PRESENT in the value. They
+  // match the PEM form; the server does not send the PEM form.
+  //
+  // Base64 is position-dependent and a key file starts at byte 0, so a prefix
+  // of the encoding is fixed. Each alternative is the encoding of the longest
+  // 3-byte-aligned prefix of one header form that still reaches `PRIVA` —
+  // which is what separates a private key from a `CERTIFICATE` or a
+  // `PUBLIC KEY`, both of which share the `-----BEGIN ` start and are asserted
+  // against this rule in the tests. The public halves of these same records
+  // (`*_key_pub`, `*_key_cert_pub`) are base64 too, so discriminating on more
+  // than the shared prefix is what keeps them readable.
+  //
+  // The trailing run takes the rest of the blob so the BODY goes with the
+  // header, and is bounded for the reason every quantifier here is bounded.
+  {
+    name: "base64-encoded private key file",
+    pattern:
+      /LS0tLS1CRUdJTiB(?:QUklW|PUEVOU1NIIFBSSVZB|SU0EgUFJJ|FQyBQUklW|EU0EgUFJJ)[A-Za-z0-9+/=]{0,65536}/g,
   },
   // A TrueNAS API key: `<id>-<long alnum>`. The most important one here, since
   // it is this server's own credential and the middleware audit log stores it

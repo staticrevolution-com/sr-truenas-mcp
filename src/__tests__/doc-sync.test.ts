@@ -3,6 +3,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildRegistry } from "../tools/index.js";
+import { SENSITIVE_KEYS, SUFFIX_PATTERNS, NEVER_REDACT } from "../filters.js";
 
 /**
  * Doc-sync drift gate (B7) — fails CI if CLAUDE.md numerical claims don't
@@ -34,20 +35,35 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 function countSetEntries(text: string, varName: string): number {
+  // Line comments are stripped BEFORE the body is extracted, not after. The
+  // extraction is non-greedy up to the terminator, so a stray `]` anywhere in
+  // the body -- a character class in a pattern, or merely the word in a comment
+  // -- truncates it and the count silently DROPS. Measured: adding ONE pattern
+  // whose comment mentioned a character class took this from 9 to 7, i.e. it
+  // reported two patterns having been REMOVED by an edit that added one. A
+  // doc count updated to match that would have left the gate green and the
+  // docs wrong, which is the one outcome this gate exists to prevent.
+  const stripped = text.replace(/\/\/[^\n]*/g, "");
   const re = new RegExp(`export const ${varName}[^=]*=\\s*new Set<string>\\(\\[([\\s\\S]*?)\\]\\)`);
-  const m = text.match(re);
+  const m = stripped.match(re);
   if (!m) throw new Error(`Could not find ${varName} Set declaration`);
-  const body = m[1].replace(/\/\/[^\n]*/g, "");
-  const matches = body.match(/"[^"]+"/g);
+  const matches = m[1].match(/"[^"]+"/g);
   return matches ? matches.length : 0;
 }
 
 function countSuffixPatterns(text: string): number {
-  const re = /export const SUFFIX_PATTERNS:[^=]*=\s*\[([\s\S]*?)\]/;
-  const m = text.match(re);
+  // Line comments are stripped BEFORE the body is extracted, not after. The
+  // extraction is non-greedy up to the terminator, so a stray `]` anywhere in
+  // the body -- a character class in a pattern, or merely the word in a comment
+  // -- truncates it and the count silently DROPS. Measured: adding ONE pattern
+  // whose comment mentioned a character class took this from 9 to 7, i.e. it
+  // reported two patterns having been REMOVED by an edit that added one. A
+  // doc count updated to match that would have left the gate green and the
+  // docs wrong, which is the one outcome this gate exists to prevent.
+  const stripped = text.replace(/\/\/[^\n]*/g, "");
+  const m = stripped.match(/export const SUFFIX_PATTERNS:[^=]*=\s*\[([\s\S]*?)\];/);
   if (!m) throw new Error("Could not find SUFFIX_PATTERNS declaration");
-  const body = m[1].replace(/\/\/[^\n]*/g, "");
-  const matches = body.match(/\/[^/\n]+\/[a-z]*/g);
+  const matches = m[1].match(/\/[^/\n]+\/[a-z]*/g);
   return matches ? matches.length : 0;
 }
 
@@ -110,16 +126,27 @@ describe("Doc-sync drift gate (B7)", () => {
     // states it twice in different wording — so both sat stale through a change
     // that the CLAUDE.md gate caught immediately. A claim stated in three places
     // and checked in one is two claims with no gate.
+    // ⚠ Widened twice, for the same reason both times. First: CLAUDE.md was the
+    // only file checked and COMPARISON.md states it twice, so both sat stale
+    // through a change the CLAUDE.md gate caught at once. Then README.md was
+    // found stale at 57 regardless — it says "exact key matches", a wording no
+    // pattern here matched, and it was never read in the first place. CLAUDE.md's
+    // own "57 exact + N suffix" phrasing had drifted unchecked beside a sentence
+    // this gate did read. The match is now `(\d+) exact` alone, in all three
+    // files: a claim stated in six places and checked in two is four claims with
+    // no gate at all.
     it("every stated exact-key count matches SENSITIVE_KEYS, in every file", () => {
       const actual = countSetEntries(filtersText, "SENSITIVE_KEYS");
       const comparisonMd = read(resolve(REPO, "COMPARISON.md"));
+      const readmeMd = read(resolve(REPO, "README.md"));
       const stated = [
-        ...claudeMd.matchAll(/(\d+) exact keys/g),
-        ...comparisonMd.matchAll(/(\d+) exact(?: key)?/g),
+        ...claudeMd.matchAll(/(\d+) exact\b/g),
+        ...comparisonMd.matchAll(/(\d+) exact\b/g),
+        ...readmeMd.matchAll(/(\d+) exact\b/g),
       ].map((m) => Number(m[1]));
 
       // A pattern that matches nothing would pass this silently.
-      expect(stated.length).toBeGreaterThanOrEqual(4);
+      expect(stated.length).toBeGreaterThanOrEqual(6);
       for (const n of stated) expect(n).toBe(actual);
     });
 
@@ -127,6 +154,24 @@ describe("Doc-sync drift gate (B7)", () => {
       const actual = countSuffixPatterns(filtersText);
       const claimed = extractNumber(claudeMd, "suffix-patterns", /(\d+) suffix patterns/);
       expect(claimed).toBe(actual);
+    });
+
+    /**
+     * A gate on the two gates above.
+     *
+     * Every count check here compares a number in a doc against a number parsed
+     * out of SOURCE TEXT. If the parser is wrong, both sides can agree and both
+     * be wrong -- the docs get "corrected" to match a broken reading and the
+     * suite stays green. That is not hypothetical: the suffix parser extracted
+     * the array with a non-greedy capture up to the first `]`, so one added
+     * pattern whose comment mentioned a character class dropped the count from
+     * 9 to 7. Re-deriving from the imported value is the only reading that
+     * cannot be fooled by the file's own punctuation.
+     */
+    it("the text-derived counts agree with the arrays and sets themselves", () => {
+      expect(countSuffixPatterns(filtersText)).toBe(SUFFIX_PATTERNS.length);
+      expect(countSetEntries(filtersText, "SENSITIVE_KEYS")).toBe(SENSITIVE_KEYS.size);
+      expect(countSetEntries(filtersText, "NEVER_REDACT")).toBe(NEVER_REDACT.size);
     });
 
     it("CLAUDE.md allowlist claim matches NEVER_REDACT Set size", () => {
