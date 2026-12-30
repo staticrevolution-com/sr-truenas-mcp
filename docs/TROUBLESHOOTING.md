@@ -87,6 +87,54 @@ This often shows up on `service.*`, `pool.*` write operations, and
 audit log queries — actions that require higher privilege than basic
 NAS operation.
 
+## Rate limit on login — `[EBUSY] Rate Limit Exceeded`
+
+TrueNAS rate-limits the methods it accepts before a session is
+authenticated, the login among them. Measured against the middleware's
+own source: **20 calls per 60 seconds**, keyed **per method and per
+source address**, so every process logging in from one address shares a
+single budget regardless of which client started it or which API key it
+holds.
+
+A start-up check costs one login. If a deployment starts one process per
+request, it will reach the limit at about 20 starts a minute and no
+individual caller will look at fault.
+
+### It can arrive disguised as a timeout
+
+Over the limit, the server does **not** refuse at once: it sleeps a
+random delay of up to 10 seconds and sends the refusal afterwards. Any
+caller that gives up inside that delay sees a timeout instead of the
+refusal — which reads as an unreachable host and sends you to the
+network, where there is nothing wrong.
+
+So a mixture of `pre-flight timed out` and `[EBUSY] Rate Limit Exceeded`
+in one log is the expected signature of **one** fault, not two. This
+server waits longer than the maximum delay so the refusal is reported as
+itself; a timeout alongside refusals from the same period should be read
+as the same cause until something rules it out.
+
+### What to do
+
+The limit clears on its own within the window, so the fix is to spend
+fewer logins rather than to wait:
+
+- **Reduce the number of process starts.** This is the dominant factor;
+  nothing else comes close. Prefer one long-lived process over one per
+  request.
+- **Let callers share a session** where the client supports it, so one
+  process serves many calls.
+- **`TRUENAS_SKIP_PREFLIGHT=1` saves a login only for a process that
+  never calls anything.** The check hands its connection to the server,
+  so a process that serves at least one call spends one login either
+  way. Skipping it is worth doing where processes are started to be
+  probed rather than used; it is not a fix for a busy deployment.
+- **Stagger simultaneous starts.** Processes started together retry
+  together and collide again.
+
+Retrying immediately makes it worse: a refused attempt still counts
+against the window, though it does not postpone the window's reset.
+
 ## Action errors
 
 ### `Error: missing 'confirm: true'`

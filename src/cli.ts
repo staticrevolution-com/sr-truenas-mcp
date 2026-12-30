@@ -4,7 +4,7 @@ import { startStdio } from "./index.js";
 import { assertRulesCoherent, describeFence, fenceFromEnv } from "./fence.js";
 import { BUILD_VERSION } from "./version.js";
 import { TrueNASClient } from "./client.js";
-import { preflight, formatPreflightFailure } from "./preflight.js";
+import { preflight, formatPreflightFailure, PREFLIGHT_TIMEOUT_MS } from "./preflight.js";
 import { createLogger } from "./logger.js";
 
 // Early exits — must run before env-var validation so they work without
@@ -157,11 +157,21 @@ async function main(): Promise<void> {
   // Pre-flight health check — verifies WS connect + auth + a trivial read
   // before MCP capabilities are announced. Bypassable for environments where
   // TrueNAS may legitimately be unreachable at startup.
+  // The check connects and logs in. That login is handed on to the server
+  // below rather than thrown away, because TrueNAS counts logins against a
+  // rate limit shared by every caller from one address — see `preflight.ts`.
+  let client: TrueNASClient | undefined;
   if (process.env.TRUENAS_SKIP_PREFLIGHT !== "1") {
-    const probe = new TrueNASClient({ baseUrl: baseUrl!, apiKey: apiKey!, verifySsl, logger });
-    const result = await preflight(probe, 5_000);
-    probe.close();
+    client = new TrueNASClient({
+      baseUrl: baseUrl!,
+      apiKey: apiKey!,
+      verifySsl,
+      logger,
+      keepaliveIntervalMs,
+    });
+    const result = await preflight(client, PREFLIGHT_TIMEOUT_MS);
     if (!result.ok) {
+      client.close();
       console.error(formatPreflightFailure(result, baseUrl!));
       process.exit(1);
     }
@@ -177,6 +187,7 @@ async function main(): Promise<void> {
     readOnly,
     maxResponseBytes: maxResponseBytesFromEnv(),
     fence,
+    client,
   });
 }
 
