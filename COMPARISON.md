@@ -43,7 +43,7 @@ A short version suitable for the README:
 | **Replication / cloud sync / cloud backup** | Yes | Yes | None |
 | **iSCSI / certificates / users / groups / cron** | Yes | Yes | None |
 | **Destructive-action safety** | 4-tier classification, two-phase confirm, fail-closed registration | Per-handler `if (!confirm)` checks | Dry-run mode (preview before execute) |
-| **Response filtering for secrets** | Centralized 3-layer filter (58 exact + 9 suffix + 15-entry allowlist) | None | Per-handler hand-crafted masking |
+| **Response filtering for secrets** | Centralized 3-layer filter (58 exact + 10 suffix + 15-entry allowlist) | None | Per-handler hand-crafted masking |
 | **Path & dataset-name validation** | Centralized validators on every filesystem and ZFS-side handler | None | None visible at the helper level |
 | **Tests** | Vitest, **50 test files** | None | 27 (Go test), 6 test files |
 | **CI** | Yes (build + test + audit) | None | Yes (build + test + cross-platform release) |
@@ -146,7 +146,7 @@ sr-truenas-mcp adds:
   call with `confirm: true` (and `reason` for tier 1) actually runs.
 - **`src/filters.ts`** — centralized 3-layer secret redaction: 58 exact key
   matches (e.g. `password`, `privatekey`, `unixhash`, `salt`, `bindpw`,
-  `recovery_codes`), 9 suffix patterns (`_password$`, `_token$`, `_secret$`,
+  `recovery_codes`), 10 suffix patterns (`_password$`, `_token$`, `_secret$`,
   …), and a 15-entry `NEVER_REDACT` allowlist that preserves benign `*_key`
   identifiers like `id_key`, `pool_key`, `vdev_key`. Applied to every handler
   return and every MCP Resource.

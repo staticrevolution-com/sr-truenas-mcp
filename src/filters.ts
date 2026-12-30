@@ -81,10 +81,10 @@ export const SENSITIVE_KEYS = new Set<string>([
 ]);
 
 /**
- * Suffix patterns catch new/unknown sensitive fields without requiring an
- * exact-list update. Anchored at end with leading underscore to avoid
- * over-matching (e.g. `_key$` is intentionally absent — id_key, pool_key,
- * vdev_key are not secrets).
+ * Key-NAME patterns, catching new/unknown sensitive fields without requiring an
+ * exact-list update. Most are anchored at the end with a leading underscore to
+ * avoid over-matching (e.g. `_key$` is intentionally absent — id_key, pool_key,
+ * vdev_key are not secrets). One is anchored at both ends; see its comment.
  */
 export const SUFFIX_PATTERNS: RegExp[] = [
   /_password$/i,
@@ -94,6 +94,26 @@ export const SUFFIX_PATTERNS: RegExp[] = [
   /_secret$/i,
   /_seed$/i,
   /_private_key$/i,
+  // SSH host private keys: `host_dsa_key`, `host_ecdsa_key`, `host_ed25519_key`,
+  // `host_rsa_key`. These arrive as ordinary strings — upstream wraps a
+  // certificate's `privatekey` so it never leaves the server, but it does not
+  // wrap these, so this is one of the few records where private-key material
+  // genuinely reaches a client.
+  //
+  // Anchored at BOTH ends, unlike every other rule here, and that is the point:
+  // the same record carries `host_ecdsa_key_pub` and `host_ecdsa_key_cert_pub`,
+  // which are PUBLIC and must survive. A bare `_key$` rule would take those with
+  // it, along with the benign `*_key` identifiers the allowlist exists for —
+  // which is why `_key$` is still absent. Requiring an algorithm segment also
+  // leaves `host_key` to the exact list, where it already is.
+  //
+  // `\w+` rather than a `[...]` character class on purpose: the counters in
+  // `scripts/audit-counts.mjs` and `doc-sync.test.ts` capture this array with
+  // a non-greedy `[\s\S]*?` up to the first `]`, so a class here truncates the
+  // body and the count silently drops — it went 9 -> 7, and had the docs been
+  // updated to match, the gate would have passed while the docs lied. The test
+  // `counter agrees with the array itself` now pins that.
+  /^host_\w+_key$/i,
   /_credentials$/i,
   /_pin$/i,
 ];

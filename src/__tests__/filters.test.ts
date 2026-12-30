@@ -300,6 +300,93 @@ describe("filter constants — counts (sanity)", () => {
   it("has at least the v1.0.1 baseline coverage", () => {
     expect(SENSITIVE_KEYS.size).toBeGreaterThanOrEqual(50);
     expect(SUFFIX_PATTERNS.length).toBeGreaterThanOrEqual(9);
+  });
+
+  /**
+   * The SSH service configuration carries host private keys as ordinary string
+   * fields. Upstream marks a certificate's private key, and every cloud
+   * credential attribute, as secret so they never leave the server -- it does
+   * NOT do that for these, so this record is one of the few places private-key
+   * material genuinely reaches a client. Before `/^host_\w+_key$/i` existed,
+   * four of them had no field-NAME coverage at all and were left entirely to
+   * the value-level scrubber, which recognises a key by its PEM armour. That is
+   * one layer where the design calls for two: strip the armour and nothing
+   * matched.
+   *
+   * The asymmetry below is the whole point of anchoring the rule at both ends.
+   */
+  describe("SSH host key fields", () => {
+    const PLACEHOLDER = "not-a-real-key-value-for-testing-only";
+
+    // Private: must be redacted by NAME, with no help from the value layer.
+    for (const field of [
+      "host_dsa_key",
+      "host_ecdsa_key",
+      "host_ed25519_key",
+      "host_rsa_key",
+    ]) {
+      it(`redacts ${field} by field name`, () => {
+        const out = filterSensitiveFields({ [field]: PLACEHOLDER }) as Record<string, unknown>;
+        expect(out[field]).toBe("[REDACTED]");
+      });
+    }
+
+    // Already covered by the exact list; asserted so a refactor cannot drop them.
+    for (const field of ["host_key", "privatekey"]) {
+      it(`still redacts ${field} by field name`, () => {
+        const out = filterSensitiveFields({ [field]: PLACEHOLDER }) as Record<string, unknown>;
+        expect(out[field]).toBe("[REDACTED]");
+      });
+    }
+
+    // PUBLIC halves of the very same records. A `_key$` rule would have taken
+    // these too, which is why it is still absent.
+    for (const field of [
+      "host_dsa_key_pub",
+      "host_ecdsa_key_pub",
+      "host_ed25519_key_pub",
+      "host_rsa_key_pub",
+      "host_key_pub",
+      "host_dsa_key_cert_pub",
+      "host_ecdsa_key_cert_pub",
+      "host_ed25519_key_cert_pub",
+      "host_rsa_key_cert_pub",
+    ]) {
+      it(`leaves the public ${field} readable`, () => {
+        const out = filterSensitiveFields({ [field]: PLACEHOLDER }) as Record<string, unknown>;
+        expect(out[field]).toBe(PLACEHOLDER);
+      });
+    }
+
+    // The benign *_key identifiers the allowlist exists for.
+    for (const field of ["id_key", "pool_key", "vdev_key", "device_key"]) {
+      it(`leaves the benign identifier ${field} readable`, () => {
+        const out = filterSensitiveFields({ [field]: PLACEHOLDER }) as Record<string, unknown>;
+        expect(out[field]).toBe(PLACEHOLDER);
+      });
+    }
+
+    it("redacts every private key in a whole configuration record at once", () => {
+      const record = {
+        id: 1,
+        tcpport: 22,
+        passwordauth: true,
+        privatekey: PLACEHOLDER,
+        host_ecdsa_key: PLACEHOLDER,
+        host_ecdsa_key_pub: PLACEHOLDER,
+        host_ed25519_key: PLACEHOLDER,
+        host_ed25519_key_pub: PLACEHOLDER,
+      };
+      const out = filterSensitiveFields(record) as Record<string, unknown>;
+      expect(out.privatekey).toBe("[REDACTED]");
+      expect(out.host_ecdsa_key).toBe("[REDACTED]");
+      expect(out.host_ed25519_key).toBe("[REDACTED]");
+      // Non-secret fields survive, so the record stays useful.
+      expect(out.tcpport).toBe(22);
+      expect(out.passwordauth).toBe(true);
+      expect(out.host_ecdsa_key_pub).toBe(PLACEHOLDER);
+      expect(out.host_ed25519_key_pub).toBe(PLACEHOLDER);
+    });
     expect(NEVER_REDACT.size).toBeGreaterThanOrEqual(13);
   });
 });
