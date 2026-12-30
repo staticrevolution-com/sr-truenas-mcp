@@ -5,6 +5,7 @@ import {
   SENSITIVE_KEYS,
   SUFFIX_PATTERNS,
   NEVER_REDACT,
+  scrubSecretValues,
 } from "../filters.js";
 
 describe("filterSensitiveFields", () => {
@@ -306,12 +307,19 @@ describe("filter constants — counts (sanity)", () => {
    * The SSH service configuration carries host private keys as ordinary string
    * fields. Upstream marks a certificate's private key, and every cloud
    * credential attribute, as secret so they never leave the server -- it does
-   * NOT do that for these, so this record is one of the few places private-key
-   * material genuinely reaches a client. Before `/^host_\w+_key$/i` existed,
-   * four of them had no field-NAME coverage at all and were left entirely to
-   * the value-level scrubber, which recognises a key by its PEM armour. That is
-   * one layer where the design calls for two: strip the armour and nothing
-   * matched.
+   * NOT mark these, so this record really does carry key material.
+   *
+   * Before `/^host_\w+_key$/i` existed these four fields had NO cover at all,
+   * and it is worth being exact about why, because the first reading of it was
+   * wrong. The name layer did not list them. The value layer did not save them
+   * either: the service stores each key as the base64 encoding of the whole key
+   * file, so the value contains no `-----BEGIN` header and the PEM patterns
+   * could never match it. Feeding a PEM block to the scrubber confirms the
+   * scrubber works and says nothing at all about this field, because the server
+   * does not send that form.
+   *
+   * So both layers were extended: this name rule, and the
+   * `base64-encoded private key file` value pattern asserted below.
    *
    * The asymmetry below is the whole point of anchoring the rule at both ends.
    */
@@ -365,6 +373,61 @@ describe("filter constants — counts (sanity)", () => {
         expect(out[field]).toBe(PLACEHOLDER);
       });
     }
+
+    /**
+     * The value layer, on the form the server actually sends.
+     *
+     * Inputs are built at run time from a header plus filler and encoded here.
+     * No key material is stored in this file and none of these decode to a
+     * usable key: the point of each case is the FORM, not the content.
+     */
+    describe("base64-encoded key files", () => {
+      const FILLER = "0123456789abcdef".repeat(8);
+      const b64 = (plain: string) => Buffer.from(plain, "utf8").toString("base64");
+      const body = (header: string) => b64(`${header}\n${FILLER}\n`);
+
+      for (const alg of ["", "OPENSSH ", "RSA ", "EC ", "DSA "]) {
+        const label = alg.trim() || "bare";
+        it(`scrubs a base64 ${label} private key file, body and all`, () => {
+          const value = body(`-----BEGIN ${alg}PRIVATE KEY-----`);
+          const out = scrubSecretValues(value);
+          expect(out.hits.map((h) => h.name)).toContain("base64-encoded private key file");
+          expect(out.text).not.toContain(value);
+          // The body must go with the header, not the header alone.
+          expect(out.text).not.toContain(b64(FILLER).slice(0, 12));
+        });
+
+        // The same value under a field name nothing would flag, through the
+        // whole filter rather than the value function alone. The name layer can
+        // give no help here, so this fails unless the value rule carries it.
+        it(`catches a base64 ${label} key file under a neutral field name`, () => {
+          const value = body(`-----BEGIN ${alg}PRIVATE KEY-----`);
+          const out = filterSensitiveFields({ some_unremarkable_field: value }) as Record<
+            string,
+            string
+          >;
+          expect(out.some_unremarkable_field).toContain(
+            "[REDACTED: base64-encoded private key file]",
+          );
+        });
+      }
+
+      // Public material that shares the record, and the `-----BEGIN ` start.
+      for (const [label, plain] of [
+        ["certificate", "-----BEGIN CERTIFICATE-----"],
+        ["public key", "-----BEGIN PUBLIC KEY-----"],
+        ["RSA public key", "-----BEGIN RSA PUBLIC KEY-----"],
+        ["openssh ed25519 public key", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5"],
+        ["openssh rsa public key", "ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB"],
+      ] as const) {
+        it(`leaves a base64 ${label} alone`, () => {
+          const value = body(plain);
+          const out = scrubSecretValues(value);
+          expect(out.hits).toHaveLength(0);
+          expect(out.text).toBe(value);
+        });
+      }
+    });
 
     it("redacts every private key in a whole configuration record at once", () => {
       const record = {

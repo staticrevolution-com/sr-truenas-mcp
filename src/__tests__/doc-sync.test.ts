@@ -126,16 +126,27 @@ describe("Doc-sync drift gate (B7)", () => {
     // states it twice in different wording — so both sat stale through a change
     // that the CLAUDE.md gate caught immediately. A claim stated in three places
     // and checked in one is two claims with no gate.
+    // ⚠ Widened twice, for the same reason both times. First: CLAUDE.md was the
+    // only file checked and COMPARISON.md states it twice, so both sat stale
+    // through a change the CLAUDE.md gate caught at once. Then README.md was
+    // found stale at 57 regardless — it says "exact key matches", a wording no
+    // pattern here matched, and it was never read in the first place. CLAUDE.md's
+    // own "57 exact + N suffix" phrasing had drifted unchecked beside a sentence
+    // this gate did read. The match is now `(\d+) exact` alone, in all three
+    // files: a claim stated in six places and checked in two is four claims with
+    // no gate at all.
     it("every stated exact-key count matches SENSITIVE_KEYS, in every file", () => {
       const actual = countSetEntries(filtersText, "SENSITIVE_KEYS");
       const comparisonMd = read(resolve(REPO, "COMPARISON.md"));
+      const readmeMd = read(resolve(REPO, "README.md"));
       const stated = [
-        ...claudeMd.matchAll(/(\d+) exact keys/g),
-        ...comparisonMd.matchAll(/(\d+) exact(?: key)?/g),
+        ...claudeMd.matchAll(/(\d+) exact\b/g),
+        ...comparisonMd.matchAll(/(\d+) exact\b/g),
+        ...readmeMd.matchAll(/(\d+) exact\b/g),
       ].map((m) => Number(m[1]));
 
       // A pattern that matches nothing would pass this silently.
-      expect(stated.length).toBeGreaterThanOrEqual(4);
+      expect(stated.length).toBeGreaterThanOrEqual(6);
       for (const n of stated) expect(n).toBe(actual);
     });
 

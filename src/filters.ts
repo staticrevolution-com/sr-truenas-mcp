@@ -95,10 +95,17 @@ export const SUFFIX_PATTERNS: RegExp[] = [
   /_seed$/i,
   /_private_key$/i,
   // SSH host private keys: `host_dsa_key`, `host_ecdsa_key`, `host_ed25519_key`,
-  // `host_rsa_key`. These arrive as ordinary strings — upstream wraps a
-  // certificate's `privatekey` so it never leaves the server, but it does not
-  // wrap these, so this is one of the few records where private-key material
-  // genuinely reaches a client.
+  // `host_rsa_key`. Upstream marks a certificate's `privatekey`, and every
+  // cloud-credential attribute, as secret so the value never leaves the server.
+  // It does not mark these, so this record really does carry key material.
+  //
+  // ⚠ And the value layer could not see it. The service stores each key as the
+  // base64 encoding of the whole key file, so the value holds no `-----BEGIN`
+  // header and the PEM patterns never matched. Until this rule existed these
+  // four fields had NO cover of any kind: not the name layer, which lacked
+  // them, and not the value layer, which was looking for the wrong form. The
+  // `base64-encoded private key file` value pattern now covers the other side.
+  // Both layers are needed, because either one alone has been wrong here.
   //
   // Anchored at BOTH ends, unlike every other rule here, and that is the point:
   // the same record carries `host_ecdsa_key_pub` and `host_ecdsa_key_cert_pub`,
@@ -206,6 +213,28 @@ export const SECRET_VALUE_PATTERNS: { name: string; pattern: RegExp }[] = [
   {
     name: "private key header",
     pattern: /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g,
+  },
+  // A private key FILE, base64-encoded whole. Not a theoretical shape: the SSH
+  // service stores each host key by reading the file and encoding it
+  // (`base64.b64encode(f.read())`) and hands that string back on read, so the
+  // armour the two patterns above look for is NOT PRESENT in the value. They
+  // match the PEM form; the server does not send the PEM form.
+  //
+  // Base64 is position-dependent and a key file starts at byte 0, so a prefix
+  // of the encoding is fixed. Each alternative is the encoding of the longest
+  // 3-byte-aligned prefix of one header form that still reaches `PRIVA` —
+  // which is what separates a private key from a `CERTIFICATE` or a
+  // `PUBLIC KEY`, both of which share the `-----BEGIN ` start and are asserted
+  // against this rule in the tests. The public halves of these same records
+  // (`*_key_pub`, `*_key_cert_pub`) are base64 too, so discriminating on more
+  // than the shared prefix is what keeps them readable.
+  //
+  // The trailing run takes the rest of the blob so the BODY goes with the
+  // header, and is bounded for the reason every quantifier here is bounded.
+  {
+    name: "base64-encoded private key file",
+    pattern:
+      /LS0tLS1CRUdJTiB(?:QUklW|PUEVOU1NIIFBSSVZB|SU0EgUFJJ|FQyBQUklW|EU0EgUFJJ)[A-Za-z0-9+/=]{0,65536}/g,
   },
   // A TrueNAS API key: `<id>-<long alnum>`. The most important one here, since
   // it is this server's own credential and the middleware audit log stores it

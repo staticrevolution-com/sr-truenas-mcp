@@ -256,8 +256,15 @@ describe("the false-positive floor: real TrueNAS values are untouched", () => {
     for (const { name, pattern } of SECRET_VALUE_PATTERNS) {
       if (LENGTH_SHAPED.includes(name)) continue;
       const src = pattern.source;
+      // `LS0tLS1CRUdJTiB` is not a length heuristic sneaking past this check:
+      // it IS `-----BEGIN `, base64-encoded, which is the form the SSH service
+      // stores a host key file in. The anchor is a 15-character literal plus an
+      // alternation that reaches into the encoded `PRIVATE`, so a rule with no
+      // format anchor at all still fails here.
       const hasAnchor =
-        /BEGIN|sk-|ghp|gho|ghu|ghs|ghr|github_pat|xox|glpat|AKIA|hf_|eyJ|:\\\/\\\//.test(src);
+        /BEGIN|LS0tLS1CRUdJTiB|sk-|ghp|gho|ghu|ghs|ghr|github_pat|xox|glpat|AKIA|hf_|eyJ|:\\\/\\\//.test(
+          src,
+        );
       expect(hasAnchor, `pattern without a format anchor: ${name} ${src}`).toBe(true);
     }
     // And the exception list itself is pinned, so adding a second
