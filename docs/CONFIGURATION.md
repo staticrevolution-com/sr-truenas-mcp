@@ -149,9 +149,12 @@ session is authenticated. Every process starting against one server
 therefore draws on a single shared budget, whoever started it.
 
 The check hands its connection to the server rather than closing it, so
-a start costs one login whether or not a tool is ever called. Skipping
-the check saves that login and moves the same diagnosis to the first
-real call.
+a start costs one login whether or not a tool is ever called.
+
+Skipping the check therefore saves a login only for a process that never
+calls anything. A process that serves at least one call spends one login
+either way — with the check, at start-up; without it, on that first
+call, which is also where the same faults are then reported.
 
 If many short-lived processes start against one server, the limit is the
 thing that will bite first, and it reports itself as

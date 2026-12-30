@@ -21,6 +21,14 @@ class AutoWebSocket extends EventEmitter {
   static methodsCalled: string[] = [];
   /** When set, every method call is answered with this DDP error payload. */
   static failWith: Record<string, unknown> | null = null;
+  /**
+   * When set, the LOGIN is answered with this DDP error payload.
+   *
+   * Separate from `failWith`, which deliberately lets the login succeed so a
+   * later call can be refused. The rate limit covers the login itself, so that
+   * is the case worth driving and `failWith` alone never reaches it.
+   */
+  static failLoginWith: Record<string, unknown> | null = null;
 
   readyState = 1;
 
@@ -39,6 +47,13 @@ class AutoWebSocket extends EventEmitter {
     }
     if (msg.msg === "method" && msg.method) {
       AutoWebSocket.methodsCalled.push(msg.method);
+      if (AutoWebSocket.failLoginWith && msg.method === "auth.login_with_api_key") {
+        setTimeout(
+          () => this.emit("message", JSON.stringify({ id: msg.id, msg: "failed", error: AutoWebSocket.failLoginWith })),
+          0,
+        );
+        return;
+      }
       if (AutoWebSocket.failWith && msg.method !== "auth.login_with_api_key") {
         setTimeout(
           () => this.emit("message", JSON.stringify({ id: msg.id, msg: "failed", error: AutoWebSocket.failWith })),
@@ -66,13 +81,14 @@ class AutoWebSocket extends EventEmitter {
     AutoWebSocket.instances = [];
     AutoWebSocket.methodsCalled = [];
     AutoWebSocket.failWith = null;
+    AutoWebSocket.failLoginWith = null;
   }
 }
 
 vi.mock("ws", () => ({ default: AutoWebSocket, WebSocket: AutoWebSocket }));
 
 const { TrueNASClient, TrueNASApiError, isRateLimitRefusal } = await import("../client.js");
-const { preflight } = await import("../preflight.js");
+const { preflight, formatPreflightFailure } = await import("../preflight.js");
 const { resolveClient } = await import("../index.js");
 
 const logins = (): number =>
@@ -170,5 +186,61 @@ describe("a refusal arrives from the wire with the server's fields intact", () =
 
     expect(err).toBeInstanceOf(TrueNASApiError);
     expect(isRateLimitRefusal(err)).toBe(false);
+  });
+});
+
+/**
+ * The refusal, driven at the method the limit actually covers.
+ *
+ * The rate limit applies to the methods the server accepts before a session is
+ * authenticated — the login among them. A test that refuses a later call
+ * exercises the error plumbing but never the case that happens in practice,
+ * where the login is what gets turned away and no session is ever established.
+ */
+describe("the login itself being refused", () => {
+  beforeEach(() => AutoWebSocket.reset());
+
+  it("is reported as a rate-limit refusal by the start-up check", async () => {
+    AutoWebSocket.failLoginWith = { error: 16, errname: "EBUSY", reason: "Rate Limit Exceeded" };
+
+    const result = await preflight(newClient(), 5_000);
+
+    expect(result.ok).toBe(false);
+    expect(result.rateLimited).toBe(true);
+    expect(result.error).toContain("Rate Limit Exceeded");
+  });
+
+  it("prints the diagnostic that names the limit", async () => {
+    AutoWebSocket.failLoginWith = { error: 16, errname: "EBUSY", reason: "Rate Limit Exceeded" };
+
+    const result = await preflight(newClient(), 5_000);
+    const text = formatPreflightFailure(result, "ws://127.0.0.1:1/websocket");
+
+    expect(text).toContain("rate limit");
+    expect(text).toContain("per source address");
+    // And not the generic four-causes text, which would send a reader to the
+    // network for a fault that is nothing to do with it.
+    expect(text).not.toContain("Network path");
+  });
+
+  it("never reaches the trivial read, so no session is established", async () => {
+    AutoWebSocket.failLoginWith = { error: 16, errname: "EBUSY", reason: "Rate Limit Exceeded" };
+
+    await preflight(newClient(), 5_000);
+
+    expect(AutoWebSocket.methodsCalled).toContain("auth.login_with_api_key");
+    expect(AutoWebSocket.methodsCalled).not.toContain("system.info");
+  });
+
+  it("a login refused for a different reason is not called a rate-limit refusal", async () => {
+    // The control: a revoked key also fails at the login, and must keep the
+    // ordinary diagnostic.
+    AutoWebSocket.failLoginWith = { error: 13, errname: "EACCES", reason: "Invalid API key" };
+
+    const result = await preflight(newClient(), 5_000);
+
+    expect(result.ok).toBe(false);
+    expect(result.rateLimited).toBe(false);
+    expect(formatPreflightFailure(result, "ws://x")).toContain("TRUENAS_API_KEY");
   });
 });

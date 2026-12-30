@@ -124,8 +124,11 @@ fewer logins rather than to wait:
   request.
 - **Let callers share a session** where the client supports it, so one
   process serves many calls.
-- **Set `TRUENAS_SKIP_PREFLIGHT=1`** to save one login per start. The
-  first real call then reports the same faults.
+- **`TRUENAS_SKIP_PREFLIGHT=1` saves a login only for a process that
+  never calls anything.** The check hands its connection to the server,
+  so a process that serves at least one call spends one login either
+  way. Skipping it is worth doing where processes are started to be
+  probed rather than used; it is not a fix for a busy deployment.
 - **Stagger simultaneous starts.** Processes started together retry
   together and collide again.
 

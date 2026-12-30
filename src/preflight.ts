@@ -9,6 +9,8 @@
  * be unreachable at MCP startup (offline dev, intermittent VPN, etc).
  */
 
+import { isRateLimitRefusal } from "./client.js";
+
 /**
  * The longest delay the server imposes before refusing a call that exceeded its
  * rate limit.
@@ -17,8 +19,6 @@
  * returns the refusal afterwards. This is the top of that range, and the check
  * below has to outlast it.
  */
-import { isRateLimitRefusal } from "./client.js";
-
 export const MAX_SERVER_PENALTY_DELAY_MS = 10_000;
 
 /**
@@ -101,8 +101,10 @@ export function formatPreflightFailure(
       `  - Whether callers can share one longer-lived session instead of each\n` +
       `    starting its own.\n` +
       `\n` +
-      `TRUENAS_SKIP_PREFLIGHT=1 skips this check, which spends one login fewer\n` +
-      `per start; the first real call then reports the same faults instead.\n`
+      `TRUENAS_SKIP_PREFLIGHT=1 skips this check. It does NOT save a login for a\n` +
+      `process that goes on to serve a call: the check hands its connection to\n` +
+      `the server, so that process spends one login either way. It saves the\n` +
+      `login only for a process that never calls anything.\n`
     );
   }
   return (
