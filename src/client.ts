@@ -92,6 +92,43 @@ export function formatDDPError(error?: DDPError): string {
   return `TrueNAS API error: ${detail}${codeSuffix}`;
 }
 
+/**
+ * An error the server returned, carrying middlewared's own structured fields
+ * alongside the formatted message.
+ *
+ * Callers that need to branch on *which* error this is must read `errname` /
+ * `errno` / `reason`. Matching on the formatted message is not equivalent: the
+ * message is assembled for a reader and its wording is free to change, so a
+ * substring test silently stops matching the day it does.
+ */
+export class TrueNASApiError extends Error {
+  readonly errname?: string;
+  readonly errno?: number;
+  readonly reason?: string;
+
+  constructor(error?: DDPError) {
+    super(formatDDPError(error));
+    this.name = "TrueNASApiError";
+    this.errname = error?.errname;
+    this.errno = error?.code ?? error?.error;
+    this.reason = typeof error?.reason === "string" ? error.reason.trim().split("\n")[0] : undefined;
+  }
+}
+
+/**
+ * Whether an error is the server refusing a call for exceeding its rate limit.
+ *
+ * TrueNAS applies that limit to the methods it accepts before a session is
+ * authenticated — the login among them — counted per method and per source
+ * address. Several callers from one address therefore share one budget.
+ *
+ * Keyed on the structured fields, never on the formatted message.
+ */
+export function isRateLimitRefusal(err: unknown): boolean {
+  if (!(err instanceof TrueNASApiError)) return false;
+  return err.errname === "EBUSY" && /rate limit/i.test(err.reason ?? "");
+}
+
 interface PendingRequest {
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
@@ -339,7 +376,7 @@ export class TrueNASClient {
         if (!msg.id) return; // Ignore messages without IDs (ping, sub events)
 
         if (msg.msg === "failed" || msg.error) {
-          this.settlePending(msg.id, "reject", new Error(formatDDPError(msg.error)));
+          this.settlePending(msg.id, "reject", new TrueNASApiError(msg.error));
         } else {
           this.settlePending(msg.id, "resolve", msg.result);
         }

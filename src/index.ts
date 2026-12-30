@@ -38,16 +38,40 @@ export interface ServerConfig {
    * every ordinary deployment, and absent means no fence at all.
    */
   fence?: Fence;
+  /**
+   * A client to serve from, already built and possibly already connected.
+   *
+   * The start-up check has to connect and log in to do its job, and a login is
+   * the scarcest thing this server spends: TrueNAS counts it against a rate
+   * limit shared by every caller from one address. Handing that same client on
+   * rather than closing it and building a second one is what keeps a process to
+   * one login instead of two.
+   */
+  client?: TrueNASClient;
+}
+
+/**
+ * The client this server will serve from: the one handed in, or a new one.
+ *
+ * Exported because it is the whole of the one-login-per-process decision, and a
+ * test that rebuilt the choice itself would pass whatever `createServer` went on
+ * to do. Asserting on this function asserts on the code that actually runs.
+ */
+export function resolveClient(config: ServerConfig): TrueNASClient {
+  return (
+    config.client ??
+    new TrueNASClient({
+      baseUrl: config.baseUrl,
+      apiKey: config.apiKey,
+      verifySsl: config.verifySsl,
+      logger: config.logger,
+      keepaliveIntervalMs: config.keepaliveIntervalMs,
+    })
+  );
 }
 
 export function createServer(config: ServerConfig): McpServer {
-  const client = new TrueNASClient({
-    baseUrl: config.baseUrl,
-    apiKey: config.apiKey,
-    verifySsl: config.verifySsl,
-    logger: config.logger,
-    keepaliveIntervalMs: config.keepaliveIntervalMs,
-  });
+  const client = resolveClient(config);
 
   return createMcpServer({
     name: "truenas-mcp",

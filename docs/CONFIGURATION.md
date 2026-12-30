@@ -142,6 +142,22 @@ catches misconfigurations at startup rather than at the first MCP
 call. Set this only when TrueNAS may legitimately be unreachable at
 MCP startup (lab environments, intermittent VPN, etc.).
 
+**What the check costs.** It connects and logs in, and TrueNAS counts
+logins against a rate limit — 20 calls per 60 seconds, keyed per method
+and per source address, applied to the methods it accepts before a
+session is authenticated. Every process starting against one server
+therefore draws on a single shared budget, whoever started it.
+
+The check hands its connection to the server rather than closing it, so
+a start costs one login whether or not a tool is ever called. Skipping
+the check saves that login and moves the same diagnosis to the first
+real call.
+
+If many short-lived processes start against one server, the limit is the
+thing that will bite first, and it reports itself as
+`[EBUSY] Rate Limit Exceeded`. Prefer fewer, longer-lived processes over
+one per request; see TROUBLESHOOTING.md.
+
 ### `TRUENAS_READ_ONLY` / `--read-only`
 
 Default: unset (the full surface is registered).

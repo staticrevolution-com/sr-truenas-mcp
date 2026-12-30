@@ -1,5 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { preflight, formatPreflightFailure, type PreflightClient } from "../preflight.js";
+import {
+  preflight,
+  formatPreflightFailure,
+  MAX_SERVER_PENALTY_DELAY_MS,
+  PREFLIGHT_TIMEOUT_MS,
+  type PreflightClient,
+  type PreflightResult,
+} from "../preflight.js";
+import { TrueNASApiError } from "../client.js";
 
 /**
  * Tests for the pre-flight health check (B5). Uses stub clients implementing
@@ -100,5 +108,97 @@ describe("formatPreflightFailure (B5)", () => {
     expect(text).toContain("TRUENAS_API_KEY");
     expect(text).toContain("TRUENAS_VERIFY_SSL");
     expect(text).toContain("Network");
+  });
+});
+
+/**
+ * The start-up check has to outlast the delay the server imposes before it
+ * refuses an over-limit call.
+ *
+ * The server does not refuse at once when its rate limit is exceeded: it sleeps
+ * a random delay first and sends the refusal afterwards. A check that gives up
+ * inside that delay reports a timeout for what is really a refusal — and a
+ * timeout reads as an unreachable host, which sends whoever is diagnosing it to
+ * the network instead of to the limit.
+ */
+describe("the start-up check outlasts the server's refusal delay", () => {
+  it("waits longer than the longest delay the server imposes", () => {
+    // Asserted as a relationship, not as two literals. If the server's maximum
+    // delay is ever revised, this fails rather than quietly going back to
+    // reporting refusals as timeouts.
+    expect(PREFLIGHT_TIMEOUT_MS).toBeGreaterThan(MAX_SERVER_PENALTY_DELAY_MS);
+  });
+
+  it("is the default budget, so a caller cannot get the old one by omission", () => {
+    expect(preflight.length).toBe(1);
+  });
+
+  it("reports a refusal held back longer than the old budget as a refusal", async () => {
+    // Delivered after 6s — inside the new budget, outside the 5s it used to be.
+    const held = new TrueNASApiError({
+      error: 16,
+      errname: "EBUSY",
+      reason: "Rate Limit Exceeded",
+    });
+    const result = await preflight(stub({ callErr: held, callDelayMs: 6_000 }), PREFLIGHT_TIMEOUT_MS);
+
+    expect(result.ok).toBe(false);
+    expect(result.rateLimited).toBe(true);
+    expect(result.error).toContain("Rate Limit Exceeded");
+    expect(result.error).not.toContain("timed out");
+  }, 20_000);
+});
+
+describe("naming the rate limit", () => {
+  it("flags a rate-limit refusal from the server's own fields", async () => {
+    const result = await preflight(
+      stub({ callErr: new TrueNASApiError({ error: 16, errname: "EBUSY", reason: "Rate Limit Exceeded" }) }),
+    );
+
+    expect(result.rateLimited).toBe(true);
+  });
+
+  it("does NOT flag a different EBUSY as a rate-limit refusal", async () => {
+    // The discriminator is errname AND the server's reason, not errname alone:
+    // EBUSY is returned for ordinary busy-resource errors too.
+    const result = await preflight(
+      stub({ callErr: new TrueNASApiError({ error: 16, errname: "EBUSY", reason: "Pool is busy" }) }),
+    );
+
+    expect(result.rateLimited).toBe(false);
+  });
+
+  it("does NOT flag a plain connection failure", async () => {
+    // The negative control. A timeout and an unreachable host must keep the
+    // ordinary diagnostic, or the new text would appear on every fault.
+    const result = await preflight(stub({ connectErr: new Error("WebSocket connection failed: ECONNREFUSED") }));
+
+    expect(result.rateLimited).toBe(false);
+  });
+
+  it("explains the limit, and what to look at, when it is the cause", () => {
+    const text = formatPreflightFailure(
+      { ok: false, error: "TrueNAS API error: [EBUSY] Rate Limit Exceeded (code 16)", durationMs: 7_000, rateLimited: true },
+      "wss://x",
+    );
+
+    expect(text).toContain("rate limit");
+    expect(text).toContain("per source address");
+    expect(text).toContain("TRUENAS_SKIP_PREFLIGHT");
+  });
+
+  it("a bad key still fails at once, with its own message and not the limit's", () => {
+    // The regression control: naming the limit must not swallow the fault the
+    // check exists to report. A wrong key can never succeed by waiting.
+    const result: PreflightResult = {
+      ok: false,
+      error: "TrueNAS authentication failed — check API key",
+      durationMs: 42,
+    };
+    const text = formatPreflightFailure(result, "wss://x");
+
+    expect(result.rateLimited).toBeFalsy();
+    expect(text).toContain("TRUENAS_API_KEY");
+    expect(text).not.toContain("rate limit");
   });
 });
