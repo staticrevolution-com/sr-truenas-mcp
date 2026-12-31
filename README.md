@@ -329,6 +329,9 @@ WebSocket JSON-RPC 2.0 client to TrueNAS's middleware. The registry
 between them enforces safety, schema validation, and response
 filtering.
 
+The decisions behind this design, and what each was chosen against, are
+in [`docs/DECISIONS.md`](docs/DECISIONS.md).
+
 ```
                 ┌────────────────────────────────────────┐
 LLM client ───► │  MCP tool: truenas                     │
