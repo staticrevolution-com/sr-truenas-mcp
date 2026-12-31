@@ -1,0 +1,76 @@
+name: Message check
+
+# Checks pull-request and commit text against the standard in CONTRIBUTING.md.
+#
+# Two runs, with different reach:
+#
+#   - on a pull request, the text can still be edited, so the check fails and
+#     the PR shows red until the title or body is fixed.
+#   - after a push to master, the text is published. The scan reports what it
+#     found and says plainly that it cannot undo it.
+#
+# The title and the body are untrusted input. They are passed to the checker
+# through the environment and never interpolated into a shell line, so a
+# message containing shell syntax is data rather than code.
+
+on:
+  pull_request:
+    branches: [master]
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  pull-request-text:
+    name: Pull request title and body
+    # Renovate and Dependabot write their own text and are not held to this
+    # standard. Skipped at the job level so their pull requests show no check
+    # at all rather than a green one; the checker carries the same exemption,
+    # so a bot reaching the script is skipped there too.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    steps:
+      # The default checkout, which for `pull_request` is the merge ref — the
+      # same ref GitHub takes this workflow file from. Pinning the checker to
+      # the base branch instead would buy nothing, because a branch can edit
+      # the workflow either way, and it would fail outright on a pull request
+      # whose base does not carry the script yet.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Check the text
+        env:
+          MESSAGE_TITLE: ${{ github.event.pull_request.title }}
+          MESSAGE_BODY: ${{ github.event.pull_request.body }}
+          MESSAGE_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: node scripts/check-message-text.mjs --pr
+
+  pushed-messages:
+    name: Scan messages pushed to master
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Scan the pushed commits
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # A new branch or a force-push reports an all-zero or unreachable
+          # "before". Fall back to the single tip commit rather than scanning
+          # the whole history, which would report every message ever written.
+          if [ -z "${PUSH_BEFORE//0/}" ] || ! git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+            RANGE="${PUSH_AFTER}~1..${PUSH_AFTER}"
+          else
+            RANGE="${PUSH_BEFORE}..${PUSH_AFTER}"
+          fi
+          echo "range: ${RANGE}"
+          node scripts/check-message-text.mjs --commits "${RANGE}"
