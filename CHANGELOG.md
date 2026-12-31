@@ -5,6 +5,66 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] — 2026-12-31
+
+### Added
+
+- `system_whoami` — report the roles held by the credential this server is
+  authenticating with, including whether they give full or read-only
+  administration. A deployment can confirm what its key is allowed to do instead
+  of assuming it. A field that cannot be read is returned as `null`, never as
+  `false`.
+
+### Fixed
+
+- A start now spends one login instead of two. The start-up check authenticated, and then
+  the first call authenticated again; TrueNAS counts logins against a rate limit keyed per
+  method and per source, so halving the logins per start doubles how many starts fit inside
+  it. `TRUENAS_SKIP_PREFLIGHT=1` now saves a login only for a process that never calls
+  anything: the check hands its connection to the server, so a process that serves a call
+  spends one login either way.
+- A rate-limit refusal is now reported as itself, naming the limit. The pre-flight check
+  gave up after 5 seconds, which is sooner than TrueNAS's own penalty delay of up to 10
+  seconds, so a refusal the server was holding back arrived as a timeout and read as an
+  unreachable host. It now waits up to 12 seconds, deliberately outlasting that penalty.
+
+### Changed
+
+- Response filtering now covers 58 exact keys and 10 suffix patterns, beside the unchanged
+  15-entry allowlist (was 57 and 9).
+
+### Security
+
+- **The SSH host private keys were returned unredacted.** The middleware returns each
+  configured SSH host key as the base64-encoded key *file*, so the value carries no
+  `-----BEGIN … PRIVATE KEY-----` armour and the value-level scrubber could not match
+  it; the field names (`host_dsa_key`, `host_ecdsa_key`, `host_ed25519_key`,
+  `host_rsa_key`) matched no name rule either, so these fields had no cover of any kind.
+  Both layers now cover them: a `^host_\w+_key$` name rule, and a value rule for a
+  base64-encoded private key file in its bare, OPENSSH, RSA, EC and DSA forms. The value
+  rule catches a key under any field name, and does not fire on base64 certificates or
+  public keys.
+- `provisioning_uri` is now redacted by name. A one-time-password enrolment URI
+  carries its shared secret in the query string.
+- `ws` updated to 8.23.4, which fixes four denial-of-service advisories:
+  GHSA-rx28-c24h-x234, GHSA-w7p6-25gg-jppr, GHSA-8862-65x6-997w and
+  GHSA-25qv-j4h4-x525. Every earlier release shipped an affected version. This
+  server uses `ws` only as a client, so the frames involved can come only from
+  the TrueNAS it is configured for, or from something able to intercept that
+  connection. The effect is on availability: the server could crash, run out of
+  memory or stop responding.
+
+### Documentation
+
+- The install and usage instructions have been revised. They cover installing
+  from a release binary, from a container image you build yourself, or from
+  source; give 443 as the TrueNAS default port unless it has been changed; and
+  document the dataset-fence variables. A test checks the documented variables
+  and examples against the code.
+- A new page, [`docs/DECISIONS.md`](docs/DECISIONS.md), records the ten design
+  decisions this server rests on: what was chosen, why, what it was chosen
+  against, and where to read the code.
+
 ## [2.0.0] — 2026-12-27
 
 Three changes tighten what the server accepts and what it will do. Each
