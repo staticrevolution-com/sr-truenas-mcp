@@ -4,6 +4,9 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildRegistry } from "../tools/index.js";
 import { SENSITIVE_KEYS, SUFFIX_PATTERNS, NEVER_REDACT } from "../filters.js";
+import { ACTION_TIERS, SafetyTier } from "../safety.js";
+import { isReadAction } from "../access.js";
+import { execFileSync } from "node:child_process";
 
 /**
  * Doc-sync drift gate (B7) — fails CI if CLAUDE.md numerical claims don't
@@ -609,5 +612,91 @@ describe("plans/ layout", () => {
   it("no plan file is left at the repo root", () => {
     const stray = readdirSync(REPO).filter((f) => /^PLAN.*\.md$/.test(f));
     expect(stray).toEqual([]);
+  });
+});
+
+/**
+ * `docs/DECISIONS.md` repeats counts that change — the registered action and
+ * category totals, the four tier counts, and the number of handlers that keep
+ * their own confirmation check. A decision page whose figures have drifted is
+ * worse than one with no figures, because the reasoning still reads as
+ * current. Each claim below is re-derived from the source rather than restated.
+ */
+describe("docs/DECISIONS.md counts match the source", () => {
+  const page = read(resolve(REPO, "docs/DECISIONS.md"));
+  const safetyText = read(resolve(SRC, "safety.ts"));
+  const toolFiles = walk(resolve(SRC, "tools"));
+
+  /** Pulls one capture out of the page, failing by name if it is not there. */
+  function claim(label: string, pattern: RegExp): number {
+    const m = page.match(pattern);
+    expect(m, `docs/DECISIONS.md no longer states a ${label} — update this gate`).not.toBeNull();
+    return Number(m![1]);
+  }
+
+  it("states the claims this gate reads", () => {
+    // POSITIVE CONTROL: every assertion below reads a number out of the page,
+    // so a page that stopped stating them would pass vacuously.
+    expect(page.length).toBeGreaterThan(1000);
+    expect(page).toMatch(/reaches \d+\s*\n?actions across \d+ categories/);
+  });
+
+  it("the registered-action count matches the tier map", () => {
+    const tiers = tierCounts(safetyText);
+    const registered = countActionTierEntries(safetyText) - tiers.Blocked;
+    expect(claim("registered-action count", /reaches (\d+)\s*\n?actions across/)).toBe(registered);
+  });
+
+  it("the category count matches the registry", () => {
+    const registry = buildRegistry({ call: async () => ({}) } as never);
+    const categories = new Set([...registry.tools.values()].map((t) => t.category));
+    expect(categories.size, "the registry reported no categories").toBeGreaterThan(0);
+    expect(claim("category count", /actions across (\d+) categories/)).toBe(categories.size);
+  });
+
+  it("the four tier counts and the total match the tier map", () => {
+    const tiers = tierCounts(safetyText);
+    const sentence = page.match(
+      /(\d+) blocked, (\d+) requiring confirmation and a reason, (\d+) requiring\s*\n?confirmation, (\d+) open, (\d+) entries in total/,
+    );
+    expect(sentence, "docs/DECISIONS.md no longer states the tier counts").not.toBeNull();
+    const [blocked, reason, confirm, open, total] = sentence!.slice(1, 6).map(Number);
+    expect(blocked).toBe(tiers.Blocked);
+    expect(reason).toBe(tiers.ConfirmWithReason);
+    expect(confirm).toBe(tiers.Confirm);
+    expect(open).toBe(tiers.Open);
+    expect(total).toBe(countActionTierEntries(safetyText));
+  });
+
+  it("the tier-3 write count matches the access table", () => {
+    const open = Object.entries(ACTION_TIERS)
+      .filter(([, tier]) => tier === SafetyTier.Open)
+      .map(([action]) => action);
+    expect(open.length, "no tier-3 actions found").toBeGreaterThan(0);
+    const writes = open.filter((a) => !isReadAction(a)).length;
+    expect(claim("tier-3 write count", /and (\d+) tier-3 actions change something/)).toBe(writes);
+  });
+
+  /**
+   * Checks the page's in-handler count against three things: that the audit
+   * script printed a count at all, that the count is a positive integer, and
+   * that the script and this file's own `countConfirmGuards` agree. The third
+   * is what keeps the script itself gated — a script that silently began
+   * reporting the wrong number would otherwise be believed here and on the
+   * page together, which is two records agreeing because they share a source.
+   */
+  it("the in-handler confirmation count matches what the audit script reports", () => {
+    const out = execFileSync(process.execPath, [resolve(REPO, "scripts/audit-counts.mjs")], {
+      encoding: "utf8",
+    });
+    const m = out.match(/In-handler !confirm guards:\s*(\d+)/);
+    expect(m, "the audit script printed no in-handler count").not.toBeNull();
+    const reported = Number(m![1]);
+    // An empty or unparsed result must not pass as agreement with the page.
+    expect(Number.isInteger(reported), "the audit script's count is not a number").toBe(true);
+    expect(reported, "the audit script reported zero in-handler guards").toBeGreaterThan(0);
+    // And the script itself is gated, against this file's own derivation.
+    expect(reported).toBe(countConfirmGuards(toolFiles));
+    expect(claim("in-handler confirmation count", /(\d+) handlers do/)).toBe(reported);
   });
 });
