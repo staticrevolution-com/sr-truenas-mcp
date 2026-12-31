@@ -13,9 +13,14 @@ the fastest path. This document covers the longer details.
 You will need:
 
 1. **A TrueNAS SCALE installation** with the WebSocket middleware
-   reachable. By default, this is on TCP port 444 over TLS (`wss://`).
-   Verify with `curl -kI https://your-truenas:444/api/docs` — a
-   200 response means the middleware is reachable.
+   reachable. The middleware answers on the same TCP port as the TrueNAS
+   web UI, over TLS (`wss://`) — port 443 unless you have changed it.
+   Every example in this guide uses 444 because that is the port on the
+   system this was developed against; substitute your own.
+   Verify with `curl -kIL https://your-truenas:<port>/api/docs` — it
+   redirects to `/api/docs/current/`, so follow redirects (`-L`) and
+   expect a final `200`. Without `-L` the first response is a `302`,
+   which also means the middleware is reachable.
 
    Tested against **TrueNAS SCALE 26.0 and 27.0, on one system**. Other
    releases are untested — see
@@ -26,34 +31,34 @@ You will need:
    the username it inherits permissions from (typically the admin
    user) → `Save`. **Copy the key immediately** — TrueNAS will not
    show it again.
-3. **One of**: the prebuilt Linux binary, Docker, Node.js 18+, or the
-   ability to run `npm install` from source.
+3. **One of**: the prebuilt Linux binary, Docker, or Node.js 18+ to
+   build from source. This package is not published to a package
+   registry; every install path below starts from a release asset or
+   from this repository.
 
 ## Installation paths
 
 ### 1. Standalone Linux binary (recommended for most users)
 
-```bash
-# Download the latest release tarball
-curl -L \
-  https://github.com/staticrevolution-com/sr-truenas-mcp/releases/latest/download/sr-truenas-mcp-linux-x64.tar.gz \
-  | tar xz
+Run this in an empty directory. The checksum file names the archive, so
+the archive has to be on disk under that name before it can be checked —
+download, verify, then extract, in that order.
 
-# Verify
+```bash
+BASE=https://github.com/staticrevolution-com/sr-truenas-mcp/releases/latest/download
+curl -LsS -O "$BASE/sr-truenas-mcp-linux-x64.tar.gz"
+curl -LsS -O "$BASE/sr-truenas-mcp-linux-x64.tar.gz.sha256"
+
+sha256sum --check sr-truenas-mcp-linux-x64.tar.gz.sha256
+# Expected: sr-truenas-mcp-linux-x64.tar.gz: OK
+
+tar xzf sr-truenas-mcp-linux-x64.tar.gz
 chmod +x sr-truenas-mcp
 ./sr-truenas-mcp --version
-# Expected: <the release you downloaded>+<git-sha>, e.g. 1.4.3+5077e81
+# Expected: <the release you downloaded>+<git-sha>
 
 # Move into PATH (optional)
 sudo mv sr-truenas-mcp /usr/local/bin/
-```
-
-Verify the SHA256 against the release page:
-
-```bash
-curl -L \
-  https://github.com/staticrevolution-com/sr-truenas-mcp/releases/latest/download/sr-truenas-mcp-linux-x64.tar.gz.sha256 \
-  | sha256sum --check
 ```
 
 The binary embeds Node.js 26 and is self-contained. Linux x64 only.
@@ -75,23 +80,13 @@ docker run -i --rm \
   ghcr.io/staticrevolution-com/sr-truenas-mcp:latest
 ```
 
-Pin to a specific version with `:v2.0.0` — or better, to the image
-digest — instead of `:latest`, for reproducible deploys. The tag list is
-on the [releases page](https://github.com/staticrevolution-com/sr-truenas-mcp/releases);
-this page does not track which is newest.
+Pin to a specific version with `:v<version>` — or better, to the image
+digest — instead of `:latest`, for reproducible deploys. Take the version
+from the [releases page](https://github.com/staticrevolution-com/sr-truenas-mcp/releases);
+this page deliberately names none, because a version written into a guide
+is right only on the day it is written.
 
-### 3. From npm (Node.js 18+)
-
-```bash
-npm install -g sr-truenas-mcp     # global
-sr-truenas-mcp --version
-
-# OR per-project
-npm install sr-truenas-mcp        # local
-npx sr-truenas-mcp --version
-```
-
-### 4. From source
+### 3. From source
 
 ```bash
 git clone https://github.com/staticrevolution-com/sr-truenas-mcp.git
@@ -99,6 +94,8 @@ cd sr-truenas-mcp
 npm install
 npm run build
 node dist/cli.js --version
+# Expected: dev — the build stamp is injected by the bundle step, which a
+# plain `npm run build` does not run
 ```
 
 Run the test suite to confirm a clean build:
@@ -140,7 +137,7 @@ with the absolute path:
 "command": "/usr/local/bin/sr-truenas-mcp"
 ```
 
-For the from-source / npm-local path:
+For the from-source path:
 
 ```json
 {
@@ -246,19 +243,24 @@ network — use a real cert or tunnel through Tailscale / Wireguard.
 After installation, with the env vars set, run:
 
 ```bash
-sr-truenas-mcp < /dev/null
+TRUENAS_LOG_LEVEL=info timeout 20 sr-truenas-mcp < /dev/null
 ```
 
-The server runs the preflight check (connect, authenticate, single
-read), prints the result to stderr, and exits because stdin is closed.
-A successful preflight looks like:
+The server runs the preflight check — connect, authenticate, one read —
+and then waits for an MCP client, so give it a time limit as above
+rather than expecting it to return. A successful preflight writes one
+JSON line to stderr:
 
 ```
-sr-truenas-mcp 1.4.3+abc1234 — preflight OK
+{"ts":"...","level":"info","msg":"preflight ok","durMs":284}
 ```
+
+At the default log level (`error`) a successful preflight prints nothing
+at all, which is why `TRUENAS_LOG_LEVEL=info` is set here.
 
 A failed preflight prints the connection details and the underlying
-error. See [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) for common cases.
+error, at any log level, and the process exits non-zero. See
+[`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) for common cases.
 
 ## Updating
 
@@ -268,8 +270,6 @@ the new build.
 Docker (image not public — see above): `docker pull ghcr.io/staticrevolution-com/sr-truenas-mcp:latest`,
 then restart your MCP client (or the gateway hosting it).
 
-npm: `npm update -g sr-truenas-mcp`.
-
 Source: `git pull && npm install && npm run build`.
 
 ## Uninstalling
@@ -278,7 +278,6 @@ Remove the entry from your MCP client's config, then:
 
 ```bash
 sudo rm /usr/local/bin/sr-truenas-mcp        # binary path
-npm uninstall -g sr-truenas-mcp              # npm global
 docker rmi ghcr.io/staticrevolution-com/sr-truenas-mcp  # image
 ```
 

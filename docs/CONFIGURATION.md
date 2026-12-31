@@ -14,6 +14,10 @@ The TrueNAS WebSocket endpoint.
 TRUENAS_URL=wss://truenas.local:444
 ```
 
+The port is whatever the TrueNAS web UI listens on — 443 unless you have
+changed it. Every example here uses 444 because that is the port on the
+system this was developed against.
+
 Accepted forms:
 
 | Form | Behavior |
@@ -256,6 +260,56 @@ The MCP tool annotations change too: `readOnlyHint: true` and
 (read-only)`. A gateway that filters a backend's tools by annotation can
 use that directly — a read-only deployment that kept announcing itself
 destructive would be invisible to the policy meant to admit it.
+
+### Dataset fence — `TRUENAS_DATASET_FENCE` and its data
+
+Off unless `TRUENAS_DATASET_FENCE` is set. Unset, none of these variables
+changes anything.
+
+The fence limits one process to a named set of datasets. It exists for a
+backend registered narrowly — a restore rehearsal, for example — alongside the
+ordinary one, so that process cannot reach the rest of the pool even with a
+credential that could.
+
+| Variable | Mode | Meaning |
+|---|---|---|
+| `TRUENAS_DATASET_FENCE` | both | `prefix` or `exact`. Any other value refuses to start |
+| `TRUENAS_DATASET_PREFIX` | `prefix` | The dataset the fence sits under, e.g. `tank/apps/_rehearsal`. A pool root is refused |
+| `TRUENAS_DATASET_APPS` | `prefix` | `<app>=<source dataset>` pairs, comma separated: the production dataset each app may be cloned from |
+| `TRUENAS_DATASET_ALLOWLIST` | `exact` | Comma-separated datasets that may be rolled back. A pool root is refused |
+
+```
+TRUENAS_DATASET_FENCE=prefix
+TRUENAS_DATASET_PREFIX=tank/apps/_rehearsal
+TRUENAS_DATASET_APPS=web=tank/apps/web,db=tank/apps/db
+```
+
+```
+TRUENAS_DATASET_FENCE=exact
+TRUENAS_DATASET_ALLOWLIST=tank/apps/web,tank/apps/db
+```
+
+It is default-deny in three dimensions: the actions a mode permits,
+the parameters each of those actions permits, and five flags refused in
+every mode (`recursive`, `recursive_clones`, `force`,
+`acknowledge_consumers`, `acknowledge_snapshot_destruction`). An action or a
+parameter added to the server later is refused by a fenced process until it is
+listed in `src/fence.ts`.
+
+`prefix` mode permits `snapshot_clone`, `snapshot_create`,
+`snapshot_rollback`, `snapshot_delete`, `dataset_delete`, `dataset_list` and
+`snapshot_list`. `exact` mode permits `snapshot_rollback` and nothing else,
+reads included.
+
+Two things to know before deploying one:
+
+- It **fails closed at boot**, including when fence data is set and the mode is
+  not. Setting `TRUENAS_DATASET_PREFIX` while forgetting
+  `TRUENAS_DATASET_FENCE` reads as "the fence is on" and would otherwise be a
+  process with no fence at all, so the server refuses to start instead.
+- A fenced process registers **no MCP resources**. They hold their own client
+  calls and bypass the registry, and one of them lists every dataset on the
+  system.
 
 ### `TRUENAS_MAX_RESPONSE_BYTES`
 

@@ -127,11 +127,16 @@ For an end-to-end test against a real TrueNAS:
 export TRUENAS_URL=wss://your-truenas.local:444
 export TRUENAS_API_KEY=...
 export TRUENAS_VERIFY_SSL=false
-node dist/cli.js < /dev/null   # confirms preflight passes
+TRUENAS_LOG_LEVEL=info timeout 20 node dist/cli.js < /dev/null
 ```
 
-The `< /dev/null` closes stdin so the MCP server exits after preflight.
-For a live MCP session, attach a real client.
+A successful preflight writes one `"msg":"preflight ok"` JSON line to
+stderr; at the default `error` log level it prints nothing. The server
+then waits for an MCP client rather than exiting, which is why the time
+limit is there. For a live session, attach a real client.
+
+`TRUENAS_URL`'s port is the TrueNAS web UI's HTTPS port — 443 unless
+changed; 444 above is the development system's.
 
 ## Code of Conduct
 

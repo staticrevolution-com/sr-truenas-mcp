@@ -759,8 +759,8 @@ CI publishes:
 - `sr-truenas-mcp-linux-x64.tar.gz.sha256` — checksum.
 - `sr-truenas-mcp-linux-x64.spdx.json` — SBOM (Anchore's
   `sbom-action`).
-- `sr-truenas-mcp-<version>.tgz` — the npm package (also published
-  to the npm registry).
+- `sr-truenas-mcp-<version>.tgz` — the packed release tarball. It is not
+  published to a package registry.
 
 A Docker image is published to
 `ghcr.io/staticrevolution-com/sr-truenas-mcp:<tag>` and `:latest`. The package is

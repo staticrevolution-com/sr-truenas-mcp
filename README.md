@@ -99,9 +99,9 @@ Three things, in roughly the order they matter:
 **Single hierarchical tool.** The MCP server registers one tool — `truenas` —
 not 279. The model spends prompt budget on one tool definition (~200
 tokens) instead of 279 separate JSON Schemas. Action discovery is a
-runtime call (`truenas({ mode: "list_categories" })` →
+runtime call (`truenas({})` →
 `truenas({ category: "storage" })` → `truenas({ category: "storage",
-action: "dataset_create", ... })`). For a session that uses ten different
+action: "dataset_create", params: { ... } })`). For a session that uses ten different
 TrueNAS actions, the prompt cost is roughly the same as one. This is
 inherited from spranab's design and is the single biggest reason
 hierarchical works as a pattern at this surface size.
@@ -201,8 +201,9 @@ TRUENAS_VERIFY_SSL=false \
 ./sr-truenas-mcp
 ```
 
-Linux x64 only for the binary distribution. Other platforms run from
-source via `npm install && npm run build && node dist/cli.js`.
+Linux x64 only for the binary distribution. Other platforms clone this
+repository and build it: `npm install && npm run build && node dist/cli.js`.
+There is no package-registry install.
 
 For Docker, Claude Code / Claude Desktop / VS Code MCP integration,
 see [`docs/INSTALL.md`](docs/INSTALL.md).
@@ -211,13 +212,13 @@ see [`docs/INSTALL.md`](docs/INSTALL.md).
 
 ## Configuration
 
-Three required environment variables:
+Two required environment variables, and one most installs will need:
 
 | Variable | Example | Notes |
 |---|---|---|
-| `TRUENAS_URL` | `wss://truenas.local:444` | Must be `wss://`. The TrueNAS middleware revokes API keys used over `ws://` |
+| `TRUENAS_URL` | `wss://truenas.local:444` | Must be `wss://`. The port is the TrueNAS web UI's HTTPS port — 443 unless changed; 444 here is the development system's. The TrueNAS middleware revokes API keys used over `ws://` |
 | `TRUENAS_API_KEY` | `1-...` | Generated in TrueNAS UI: User → API Keys → Add. Key needs admin scope for the actions you intend to run |
-| `TRUENAS_VERIFY_SSL` | `false` | Set `false` for self-signed certs (most home installs); leave unset/true for properly issued certs |
+| `TRUENAS_VERIFY_SSL` | `false` | Optional. Set `false` for self-signed certs (most home installs); leave unset or `true` for properly issued certs |
 
 Optional: `TRUENAS_READ_ONLY`, `TRUENAS_LOG_LEVEL`,
 `TRUENAS_KEEPALIVE_INTERVAL_MS`, `TRUENAS_SKIP_PREFLIGHT`,
@@ -376,9 +377,9 @@ more text exists, and `detail: true` returns every description
 verbatim for a category or a single action:
 
 ```
-truenas(category: "storage")                          # capped listing, marks cuts with [+]
-truenas(category: "storage", detail: true)            # full text, whole category
-truenas(category: "storage", action: "dataset_delete", detail: true)
+truenas({ category: "storage" })                      # capped listing, marks cuts with [+]
+truenas({ category: "storage", detail: true })        # full text, whole category
+truenas({ category: "storage", action: "dataset_delete", detail: true })
 ```
 
 Detail mode covers every registered action — it is not a curated set
@@ -533,7 +534,7 @@ Short version (full detail in [`COMPARISON.md`](COMPARISON.md)):
 | **ZFS dataset ops** | Full CRUD + snapshots | Full CRUD + snapshots | `create_dataset` and `query_datasets` only |
 | **Safety model** | 4-tier, centralized | Per-handler `confirm` | Dry-run preview |
 | **Response filtering** | Centralized 3-layer | None | Per-handler hand-crafted masking |
-| **Tests / CI** | Vitest, **50 test files** / yes | 0 / no | 27 / yes |
+| **Tests / CI** | Vitest, **51 test files** / yes | 0 / no | 27 / yes |
 | **License** | PolyForm-NC 1.0.0 | MIT | GPL-3.0 |
 | **Status** | v2.0.0 | Single-shot publication (2 commits) | "Research Preview" |
 
@@ -667,7 +668,7 @@ architectural patterns that satisfy those requirements (the four-tier
 classification, registry-layer enforcement, post-call layered response
 filter) were developed collaboratively with AI tooling (Claude Code).
 Code was reviewed at the architectural and behavioral level rather
-than line-by-line; the test suite (**50 test files**), the
+than line-by-line; the test suite (**51 test files**), the
 fail-closed registration gate, and the doc-sync CI gate exist partly
 to compensate for that review model. Architectural and behavioral
 correctness has been verified; mechanical line-level review of every

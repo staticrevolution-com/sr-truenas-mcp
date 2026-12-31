@@ -3,11 +3,15 @@
 If something is broken, start by running the preflight check:
 
 ```bash
-sr-truenas-mcp < /dev/null
+TRUENAS_LOG_LEVEL=info timeout 20 sr-truenas-mcp < /dev/null
 ```
 
-That closes stdin, so the server exits after preflight. The stderr
-output identifies the failure mode.
+A failure is printed to stderr and the process exits non-zero, at any
+log level. The message names the elapsed time and the underlying error,
+and the URL except when the key is rate limited. A success is silent
+unless the log level is `info` or lower, and the server then waits for
+an MCP client rather than exiting, which is what the time limit is for.
+Closing stdin does not end it.
 
 If preflight passes but actual MCP calls fail, set
 `TRUENAS_LOG_LEVEL=debug` and inspect the structured logs.
@@ -19,10 +23,12 @@ If preflight passes but actual MCP calls fail, set
 TrueNAS WebSocket port is not reachable. Check:
 
 1. **Is TrueNAS up?** `ping <truenas-host>` or load the web UI.
-2. **Is the port right?** TrueNAS typically uses TCP 444 for the
-   WebSocket middleware. Check `System Settings → General → GUI`
-   for `HTTPS Port`. Append it to `TRUENAS_URL`:
-   `wss://truenas.local:444`.
+2. **Is the port right?** TrueNAS serves the WebSocket middleware on
+   the web UI's HTTPS port — 443 unless you have changed it. The
+   examples here use 444 because that is the port on the system this
+   was developed against. Check `System Settings → General → GUI` for
+   `HTTPS Port` and append yours to `TRUENAS_URL`:
+   `wss://truenas.local:<port>`.
 3. **Is there a firewall in the way?** `nc -vz truenas.local 444`
    should succeed.
 4. **Did you put the path on the URL?** `TRUENAS_URL` should be just
@@ -145,11 +151,12 @@ a warning describing what will happen; the second call must include
 
 ```js
 // First call — returns warning
-truenas({ category: "system", action: "service_stop", service: "ssh" })
+truenas({ category: "system", action: "service_stop",
+          params: { service: "ssh" } })
 
 // Second call — actually runs
-truenas({ category: "system", action: "service_stop", service: "ssh",
-         confirm: true })
+truenas({ category: "system", action: "service_stop",
+          params: { service: "ssh" }, confirm: true })
 ```
 
 This is by design — see README → Architecture → Why a 4-tier safety
@@ -162,7 +169,7 @@ Reason is logged by your MCP client and helps post-incident review:
 
 ```js
 truenas({ category: "storage", action: "dataset_delete",
-          id: "tank/old", confirm: true,
+          params: { id: "tank/old" }, confirm: true,
           reason: "Cleanup of dataset that was migrated to tank/new in 2026-04" })
 ```
 
@@ -172,8 +179,8 @@ The action name is wrong, or the action is tier 0 (never registered).
 Discovery flow:
 
 ```js
-truenas({ mode: "list_categories" })
-truenas({ mode: "list_actions", category: "storage" })
+truenas({})
+truenas({ category: "storage" })
 ```
 
 Tier 0 actions (8 of them: `system_reboot`, `system_shutdown`,
@@ -229,11 +236,11 @@ sr-truenas-mcp --version
 # Help / env var reference
 sr-truenas-mcp --help
 
-# Preflight only (exit after handshake)
-sr-truenas-mcp < /dev/null
+# Preflight only: silent at the default log level, and waits, so bound it
+TRUENAS_LOG_LEVEL=info timeout 20 sr-truenas-mcp < /dev/null
 
 # Full debug logging
-TRUENAS_LOG_LEVEL=debug sr-truenas-mcp < /dev/null 2>&1 | tee preflight.log
+TRUENAS_LOG_LEVEL=debug timeout 20 sr-truenas-mcp < /dev/null 2>&1 | tee preflight.log
 
 # Verify SHA256 of installed binary
 sha256sum $(which sr-truenas-mcp)
@@ -245,7 +252,8 @@ These are documented in the README but worth restating:
 
 - **SMART test initiation** is not exposed — the TrueNAS WebSocket
   API doesn't expose it directly. Read SMART results via
-  `disk_query`, kick off tests via the TrueNAS UI.
+  `disk_smart_test_list` (or `disk_list`, whose `disk.query` rows
+  carry `tests_results`), kick off tests via the TrueNAS UI.
 - **`config.save`** (system config download) returns an informational
   message rather than the binary blob — the WebSocket API uses a
   pipe-based mechanism that doesn't fit the JSON-RPC response shape.

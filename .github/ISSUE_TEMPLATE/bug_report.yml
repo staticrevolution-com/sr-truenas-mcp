@@ -13,7 +13,7 @@ body:
     attributes:
       label: Version
       description: Output of `sr-truenas-mcp --version`. If running from source, the git commit SHA.
-      placeholder: "1.0.0+abc1234"
+      placeholder: "<version>+<git-sha>"
     validations:
       required: true
 
@@ -22,7 +22,7 @@ body:
     attributes:
       label: TrueNAS SCALE version
       description: From the TrueNAS UI (System → General Information).
-      placeholder: "25.10.2"
+      placeholder: "27.0.1"
     validations:
       required: true
 
@@ -50,8 +50,7 @@ body:
         truenas({
           category: "storage",
           action: "dataset_create",
-          name: "tank/test",
-          type: "FILESYSTEM"
+          params: { name: "tank/test", type: "FILESYSTEM" }
         })
       render: json
     validations:
