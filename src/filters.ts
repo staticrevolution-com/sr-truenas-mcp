@@ -456,9 +456,13 @@ export function capResponseText(
     "though it were. It was NOT truncated: a cut-off JSON response either fails to parse",
     "or, worse, parses as something smaller that looks complete.",
     "",
-    "Ask a narrower question. Most listing actions take a limit, an offset, or a filter",
-    "parameter (call this action with detail: true to see them); a query scoped to one",
-    "pool, dataset or name is both smaller and easier to act on.",
+    // Names no action on purpose, and a test asserts that it names none.
+    // A list of action names here has nothing keeping it in step with the
+    // registry. Most actions accept no narrowing parameter, so the text sends
+    // the reader to the action's own parameters rather than promising one.
+    "Ask a narrower question where the action allows one (call it with detail: true to",
+    "see its parameters). Many list actions take none; for those the choice is a",
+    "different action or a higher cap, not a narrower call.",
     "",
     `The first ${FRAGMENT_BYTES} bytes are below ONLY to show the shape of what was refused.`,
     "⚠ It is a fragment, not valid JSON, and must not be parsed or acted on.",
