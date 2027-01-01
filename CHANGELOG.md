@@ -5,6 +5,25 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.1] — 2026-12-31
+
+### Fixed
+
+- **Dataset names containing a space, or `..` inside a name, are
+  accepted.** Both are valid to ZFS and to TrueNAS, but some actions
+  refused them, so names such as `tank/My Media` and
+  `tank/backup..2026` worked in some actions and not in others.
+- **A name ZFS would reject is refused before the call, on every action
+  that takes a dataset name.** The check previously ran on a minority of
+  them.
+- **Filesystem paths containing `..` inside a name are accepted**, for
+  the same reason: only a whole `..` component traverses.
+  `/mnt/tank/../etc` is still refused.
+- **The over-size response message now gives advice that applies.** It
+  told callers to narrow the request with a `limit`, an `offset` or a
+  filter; most actions accept none of those, so it now points at the
+  action's own parameters and names the alternatives.
+
 ## [2.1.0] — 2026-12-31
 
 ### Added

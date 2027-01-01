@@ -54,7 +54,7 @@ and the date on each figure says which is which.
 | **Tests** | Vitest, **54 test files** | 1 test file (`test/redaction.test.mjs`, `node --test`) | Yes |
 | **CI** | Yes (build + test + audit, on every push and pull request) | Release and registry workflows, on a tag | Yes |
 | **License** | PolyForm Noncommercial 1.0.0 (source-available, free for non-commercial use) | MIT | AGPL-3.0 |
-| **Status** | Released — v2.1.0 | v1.0.3, active | v0.3.0, "early access — do not connect it to production systems" |
+| **Status** | Released — v2.1.1 | v1.0.3, active | v0.3.0, "early access — do not connect it to production systems" |
 
 The third column was `truenas/truenas-mcp` until **2026-12-01**, when iXsystems
 archived that repository (read-only, no further updates) and replaced it with

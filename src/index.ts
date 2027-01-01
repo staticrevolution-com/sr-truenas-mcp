@@ -78,7 +78,7 @@ export function createServer(config: ServerConfig): McpServer {
     // Asserted against package.json by the test suite — this literal is
     // what the MCP handshake reports as serverInfo.version, so a stale
     // one misidentifies the running server to every client.
-    version: "2.1.0",
+    version: "2.1.1",
     description:
       "Hardened MCP server for TrueNAS SCALE — 279 safety-tiered actions behind a single hierarchical interface",
     registry: buildRegistry(client, {
