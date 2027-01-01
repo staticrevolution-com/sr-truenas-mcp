@@ -548,7 +548,7 @@ ours are derived from this source tree by the test suite.
 | **ZFS dataset ops** | Create, delete, update, snapshot CRUD, rollback | The same | Datasets, snapshots, and much else |
 | **Safety model** | 4-tier classification, two-call confirm, fail-closed registration | Per-handler `confirm` check | Plan/confirm, elicitation required by default |
 | **Secret redaction** | Centralized, no way to switch off | Centralized, with an opt-out | Per-tool lists of named fields |
-| **Tests / CI** | Vitest, **52 test files** / on every push and pull request | 1 test file / on a release tag | Yes / yes |
+| **Tests / CI** | Vitest, **53 test files** / on every push and pull request | 1 test file / on a release tag | Yes / yes |
 | **License** | PolyForm-NC 1.0.0 | MIT | AGPL-3.0 |
 | **Status** | v2.1.0 | v1.0.3, active | v0.3.0, early access |
 
@@ -693,7 +693,7 @@ gate fails if the documented action, tier and filter counts drift from
 the code.
 
 You can inspect the code behind this directly: the test suite is in
-`src/__tests__/` (**52 test files**), the safety classification is a
+`src/__tests__/` (**53 test files**), the safety classification is a
 pure data file at `src/safety.ts`, the response filter is a pure
 function at `src/filters.ts`, and the CI gates are in
 `.github/workflows/`.

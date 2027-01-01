@@ -51,7 +51,7 @@ and the date on each figure says which is which.
 | **Destructive-action safety** | 4-tier classification, two-phase confirm, fail-closed registration | Per-handler `if (!confirm)` checks | Two-phase plan/confirm: a mutating tool requires form elicitation by default and is refused without it; the in-chat plan-and-token fallback is opt-in (`requireElicitation: false`) |
 | **Response filtering for secrets** | Centralized 3-layer filter (58 exact + 10 suffix + 15-entry allowlist), no way to switch off | Centralized at the output boundary ([`src/redact.ts`](https://github.com/spranab/truenas-mcp/blob/master/src/redact.ts)): field names, contextual names, and PEM private keys in any string. `TRUENAS_MCP_SHOW_SECRETS=1` switches it off | Per-tool lists of named fields, with individual reads bounded |
 | **Path & dataset-name validation** | Centralized validators: path on every filesystem-touching handler, dataset name on seven handlers that take one | None | Input schemas, plus path and reserved-dataset-name helpers |
-| **Tests** | Vitest, **52 test files** | 1 test file (`test/redaction.test.mjs`, `node --test`) | Yes |
+| **Tests** | Vitest, **53 test files** | 1 test file (`test/redaction.test.mjs`, `node --test`) | Yes |
 | **CI** | Yes (build + test + audit, on every push and pull request) | Release and registry workflows, on a tag | Yes |
 | **License** | PolyForm Noncommercial 1.0.0 (source-available, free for non-commercial use) | MIT | AGPL-3.0 |
 | **Status** | Released — v2.1.0 | v1.0.3, active | v0.3.0, "early access — do not connect it to production systems" |
@@ -180,7 +180,7 @@ At the April 2026 fork, spranab's repo had no test files, no `test` script in
 one: `test/redaction.test.mjs`, run by `node --test`, covering the redaction
 module.
 
-sr-truenas-mcp ships a Vitest suite across **52 test files**. CI runs the full
+sr-truenas-mcp ships a Vitest suite across **53 test files**. CI runs the full
 suite plus `tsc --noEmit` and `npm audit` on every push and pull request.
 
 #### Maintenance state
