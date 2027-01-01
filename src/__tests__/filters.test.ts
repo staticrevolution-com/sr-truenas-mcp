@@ -450,6 +450,18 @@ describe("filter constants — counts (sanity)", () => {
       expect(out.host_ecdsa_key_pub).toBe(PLACEHOLDER);
       expect(out.host_ed25519_key_pub).toBe(PLACEHOLDER);
     });
-    expect(NEVER_REDACT.size).toBeGreaterThanOrEqual(13);
+
+    // Floor on the allowlist, so that none of the cases above can pass by the
+    // allowlist having been emptied.
+    //
+    // It belongs in a test rather than in the describe body. An assertion in
+    // the body runs at collection time, and when it throws there vitest
+    // reports the run as failed with "Tests  no tests" for this file — so the
+    // whole suite does fail, but every other redaction check in the file
+    // silently stops running, and the file's real coverage disappears behind
+    // a single error.
+    it("keeps the allowlist populated", () => {
+      expect(NEVER_REDACT.size).toBeGreaterThanOrEqual(15);
+    });
   });
 });

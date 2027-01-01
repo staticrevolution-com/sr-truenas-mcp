@@ -41,7 +41,7 @@ export const ACTION_TIERS: Record<string, SafetyTier> = {
   initshutdown_update: SafetyTier.Blocked,
 
   // ═══════════════════════════════════════════════════════════════════
-  // TIER 1 — Confirm + Reason (14 actions)
+  // TIER 1 — Confirm + Reason (20 actions)
   // Irreversible or high-blast-radius operations.
   // ═══════════════════════════════════════════════════════════════════
 

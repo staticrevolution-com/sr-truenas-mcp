@@ -596,7 +596,7 @@ generic candidates tried alongside them matched:
 | `[A-Za-z0-9+/]{40,}` | 500 |
 | `[A-Za-z0-9]{24,}` | 159 — app ids, dataset path components |
 
-A filter that redacts an image digest 51 times in one listing is a filter
+A filter that redacts an image digest 51 times across those reads is a filter
 somebody switches off, and the field-name layer goes with it. The floor to
 protect is "never mangles a normal read". One pattern is length-shaped rather
 than format-anchored — the TrueNAS API key, `<id>-<40+ alnum>`, which TrueNAS
