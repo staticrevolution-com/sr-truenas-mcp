@@ -31,23 +31,27 @@ before pointing it at anything you care about.
 
 ## Why this exists
 
-I built this to give Claude Code and OpenClaw (an n8n-driven agent
-framework) a way to actually manage my TrueNAS server — not just read
-status, but reorganize ZFS datasets, manage shares, configure replication,
-and the rest of the surface a NAS admin uses day to day. The two existing
-options at the time didn't fit:
+I built this so AI agents could actually manage my TrueNAS server, not
+just read its status: reorganize ZFS datasets, manage shares, configure
+replication, and the rest of the surface a NAS admin uses day to day. The
+two existing options at the time didn't fit:
 
 - The **upstream `spranab/truenas-mcp`** project covered most of the API but
   ran on TrueNAS's REST API v2.0 (which doesn't appear in the current
   TrueNAS docs at all — the canonical transport is WebSocket JSON-RPC 2.0)
-  and had no safety surface beyond per-handler `confirm: true` checks. No
-  tests. No CI. Two commits. Treating an LLM as a privileged operator on
-  this kind of surface needed more than that.
-- The **official `truenas/truenas-mcp`** from iXsystems is well built but
-  intentionally narrow — 52 tools, with ZFS dataset management limited to
-  `create_dataset` and `query_datasets`. No delete, no update, no snapshot
-  CRUD, no replication, no iSCSI, no certificates. Marked "Research
-  Preview, not for production use." For my use case that wasn't workable.
+  and had no safety surface beyond per-handler `confirm: true` checks. When I
+  forked it in April 2026 it was two commits, with no tests and no CI.
+  Treating an LLM as a privileged operator on this kind of surface needed
+  more than that.
+- The **official `truenas/truenas-mcp`** from iXsystems was well built but, at
+  that point, intentionally narrow — 52 tools, with ZFS dataset management
+  limited to `create_dataset` and `query_datasets`. No delete, no update, no
+  snapshot CRUD, no replication, no iSCSI, no certificates. It was marked
+  "Research Preview, not for production use." For my use case that wasn't
+  workable.
+
+Both have moved on since. [`COMPARISON.md`](COMPARISON.md) records where the
+three stand, with the date each figure was measured.
 
 So I forked spranab's project, migrated the transport to WebSocket, added
 a four-tier safety classification with centralized enforcement at the
@@ -75,7 +79,7 @@ short version:
 | `account` (16) | User CRUD, set-password, shell choices; group CRUD; privilege/role CRUD |
 | `app` (17) | App CRUD, start/stop, upgrade, rollback, redeploy, image pull and outdated-image check, the available-app catalog and categories, and Docker runtime config/status |
 | `vm` (16) | VM CRUD, clone, start/stop/restart, status, available memory, display URI, and device CRUD |
-| `disk` (7) | Query, get, update, wipe, temperatures, SMART **results**. `disk_smart_test_run` is registered but cannot start a test — see Known Limitations |
+| `disk` (7) | Query, get, update, wipe, temperatures, SMART **results**. `disk_smart_test_run` is registered but cannot start a test: the WebSocket API has no method for it, and the action says so rather than failing silently |
 | `certificate` (8) | Certificate create/delete/get/list, ACME server list, ACME DNS-authenticator create/delete/list |
 | `directory` (8) | Directory-services status, config, update, leave, cache refresh; Kerberos config, realms, keytabs |
 | `service_config` (12) | Per-service config read/update for SSH, FTP, SNMP and UPS, plus system tunable CRUD |
@@ -87,8 +91,9 @@ Category names are the ones the dispatcher accepts, and the counts are what
 it registers — both are asserted against `src/` by the test suite, so this
 table cannot drift from the code without CI failing.
 
-Compare against [`docs/full-features.md` in `truenas/truenas-mcp`](https://github.com/truenas/truenas-mcp/blob/main/docs/full-features.md)
-for the official Research Preview's narrower surface.
+The official server's own tool list is in
+[`truenas/mcp`](https://github.com/truenas/mcp), which replaced
+`truenas/truenas-mcp` in December 2026.
 
 ---
 
@@ -97,9 +102,9 @@ for the official Research Preview's narrower surface.
 Three things, in roughly the order they matter:
 
 **Single hierarchical tool.** The MCP server registers one tool — `truenas` —
-not 279. The model spends prompt budget on one tool definition (~200
-tokens) instead of 279 separate JSON Schemas. Action discovery is a
-runtime call (`truenas({})` →
+not 279. The model spends prompt budget on one tool definition instead
+of 279 separate JSON Schemas; the size of that saving has not been
+measured. Action discovery is a runtime call (`truenas({})` →
 `truenas({ category: "storage" })` → `truenas({ category: "storage",
 action: "dataset_create", params: { ... } })`). For a session that uses ten different
 TrueNAS actions, the prompt cost is roughly the same as one. This is
@@ -403,8 +408,8 @@ confused with a missing confirmation.
 
 Modern TrueNAS docs are 100% WebSocket JSON-RPC 2.0 — the REST API v2.0
 that spranab's project used isn't documented in the current TrueNAS
-manual. The official `truenas/truenas-mcp` from iXsystems is also
-WebSocket-only and explicitly refuses unencrypted `ws://`. That's the
+manual. The archived `truenas/truenas-mcp` from iXsystems was also
+WebSocket-only and explicitly refused unencrypted `ws://`. That was the
 direction signal. REST v2 is now gone: TrueNAS 26.0 removed `/api/v2.0/*`
 entirely, so a REST client does not degrade there — it 404s.
 
@@ -442,8 +447,11 @@ map cleanly:
   delete, share create/delete, user/group CRUD, certificate CRUD,
   cloud sync delete, etc. Recoverable but should not happen by
   accident.
-- **Tier 3 — open.** 164 actions. All reads, all queries, safe creates
-  (e.g. read-only `query_filters` operations).
+- **Tier 3 — open.** 164 actions. All reads and queries, plus 48 that
+  change something but are cheap to undo — a snapshot created, an app
+  started, a scrub begun. The tier says how much ceremony an action
+  needs, not whether it writes; `src/access.ts` answers that separately,
+  and read-only mode uses it rather than the tier.
 
 The data lives in `src/safety.ts` and is enforced at registration. An
 action with no tier assignment fails to register; the test suite
@@ -457,20 +465,21 @@ handler and forgets the check. There's no compile-time or test-time
 signal that something was missed.
 
 The registry approach is fail-closed: a new action ships in the
-codebase, but if it's not in `ACTION_TIERS`, it doesn't register, and
-the test suite (`safety-completeness.test.ts`) flags the missing
-classification as a CI failure. The 32 in-handler `confirm` checks
-that survived from upstream remain as defense in depth, but they are
-not the primary gate.
+codebase, but if it's not in `ACTION_TIERS`, it doesn't register. What
+`src/__tests__/safety.test.ts` asserts is that the tier map and the
+registered set match each other, so the two cannot drift apart. The 32
+in-handler `confirm` checks that survived from upstream remain as
+defense in depth, but they are not the primary gate.
 
 ### Why the API escape hatch was removed
 
 Spranab's upstream had a `truenas_api_call` action that let the LLM
 call any TrueNAS REST endpoint with arbitrary parameters. With that
 present, every other safety gate becomes cosmetic — the LLM can route
-around them by going to the raw API. Removed entirely; not even a
-tier 0 entry. If you need to call a method this server doesn't expose,
-add it deliberately and classify it.
+around them by going to the raw API. The handler is gone, and the name
+is kept as a tier 0 entry in `src/safety.ts`, so a handler re-added
+under it would still not register. If you need to call a method this
+server doesn't expose, add it deliberately and classify it.
 
 ### Why response filtering is post-call, not pre-call
 
@@ -502,10 +511,10 @@ Concretely:
   acknowledgment from the calling agent before tier 1 or tier 2
   actions execute.
 - **Path validation** runs at the handler boundary on every
-  filesystem-touching action (23 sites): paths must start with
-  `/mnt/`, no `..` traversal, no null bytes. ZFS dataset names go
-  through a separate validator (3 sites): a restricted character set,
-  no `..`, no null bytes, max length 255.
+  filesystem-touching action (25 call sites): paths must start with
+  `/mnt/`, no `..` traversal, no null bytes. Seven handlers run a
+  separate validator on the ZFS dataset name they take (8 call sites):
+  a restricted character set, no `..`, no null bytes, max length 255.
 - **Schema validation** wraps every handler. Zod schemas reject
   malformed parameters before any TrueNAS call is made. High-risk
   methods (`pool.create`, `system.general.update`, `replication.create`,
@@ -528,24 +537,30 @@ process, see [`SECURITY.md`](SECURITY.md).
 
 ## Comparison to alternatives
 
-Short version (full detail in [`COMPARISON.md`](COMPARISON.md)):
+Short version (full detail in [`COMPARISON.md`](COMPARISON.md)). The two
+other projects' figures were read from their repositories on **2026-12-31**;
+ours are derived from this source tree by the test suite.
 
-| | sr-truenas-mcp | spranab/truenas-mcp | truenas/truenas-mcp |
+| | sr-truenas-mcp | spranab/truenas-mcp | truenas/mcp (official) |
 |---|---|---|---|
-| **Transport** | WebSocket | REST | WebSocket |
-| **Action coverage** | 279 (17 categories) | 278 (18 categories) | 52 flat tools |
-| **ZFS dataset ops** | Full CRUD + snapshots | Full CRUD + snapshots | `create_dataset` and `query_datasets` only |
-| **Safety model** | 4-tier, centralized | Per-handler `confirm` | Dry-run preview |
-| **Response filtering** | Centralized 3-layer | None | Per-handler hand-crafted masking |
-| **Tests / CI** | Vitest, **52 test files** / yes | 0 / no | 27 / yes |
-| **License** | PolyForm-NC 1.0.0 | MIT | GPL-3.0 |
-| **Status** | v2.1.0 | Single-shot publication (2 commits) | "Research Preview" |
+| **Transport** | WebSocket JSON-RPC | REST v2.0 | Middleware API |
+| **Action coverage** | 279 actions (17 categories) | 278 actions | Over 100 tools |
+| **ZFS dataset ops** | Create, delete, update, snapshot CRUD, rollback | The same | Datasets, snapshots, and much else |
+| **Safety model** | 4-tier classification, two-call confirm, fail-closed registration | Per-handler `confirm` check | Plan/confirm, elicitation required by default |
+| **Secret redaction** | Centralized, no way to switch off | Centralized, with an opt-out | Per-tool lists of named fields |
+| **Tests / CI** | Vitest, **52 test files** / on every push and pull request | 1 test file / on a release tag | Yes / yes |
+| **License** | PolyForm-NC 1.0.0 | MIT | AGPL-3.0 |
+| **Status** | v2.1.0 | v1.0.3, active | v0.3.0, early access |
 
-Each project optimizes for different things. The official version has
-better wizard-style UX and ships cross-platform binaries (macOS / Windows
-/ Linux); sr-truenas-mcp ships Linux-only and trades that for breadth +
-safety surface. If `create_dataset` is all you need, the official one is
-the right choice.
+The third column was `truenas/truenas-mcp` until 2026-12-01, when iXsystems
+archived that repository and replaced it with `truenas/mcp`. The archived one
+had grown well past the 52 tools mentioned above by the time it was retired.
+
+Each project optimizes for different things. The official server is the one
+to start with if you want a first-party tool from the vendor, or more than
+one system from one server; sr-truenas-mcp trades those for breadth of
+action coverage and a small, centralized safety surface. Its prebuilt binary
+is Linux x64; other platforms build from source.
 
 ---
 
@@ -553,25 +568,25 @@ the right choice.
 
 ### Requirements I set, and the patterns that satisfied them
 
-Two kinds of decisions shaped this codebase: requirements I brought
-to the project as a sysadmin, and the specific architectural patterns
-that satisfied those requirements. The distinction matters because
-the patterns were developed collaboratively with AI tooling
-(Claude Code); the requirements are mine and predate the
-implementation.
+Two kinds of decisions shaped this codebase: the requirements I
+brought to the project as a sysadmin, and the architectural patterns
+that satisfy them. The requirements came first and are listed here with
+the pattern each one settled on, because a pattern is only worth
+reading next to the problem it was chosen for.
 
-**Strategic: fork rather than upstream contribution.** Spranab's repo
-is two commits on a single day in March 2026, no tests, no CI, no
-ongoing maintenance. The changes the project needed (transport rewrite,
-safety classification, validation, response filtering, test suite)
-were too large to land as a series of PRs into a project with no
-review process. A fork preserves the inherited architecture (which is
-good) while letting the safety surface evolve at the pace of an active
-development cycle.
+**Strategic: fork rather than upstream contribution.** When I forked it,
+spranab's repo was two commits on a single day in March 2026, with no tests,
+no CI and no sign of ongoing maintenance. The changes the project
+needed (transport rewrite, safety classification, validation, response
+filtering, test suite) were too large to land as a series of PRs into a
+project that small. A fork preserves the inherited architecture (which
+is good) while letting the safety surface evolve at the pace of an
+active development cycle.
 
 **Strategic: WebSocket transport over REST.** REST API v2.0 isn't in
-the current TrueNAS docs; the iXsystems-published MCP server is
-wss-only with active rejection of unencrypted `ws://`. That's the
+the current TrueNAS docs; at the time of the migration the
+iXsystems-published server, since archived, was wss-only with active
+rejection of unencrypted `ws://`. That was the
 direction signal; staying on REST would have been swimming against
 it. The migration also eliminated a whole class of URL-encoding bugs.
 
@@ -579,49 +594,46 @@ it. The migration also eliminated a whole class of URL-encoding bugs.
 cost, not by a binary destructive/non-destructive flag.** `service_stop`
 (recoverable in 30 seconds) and `disk_wipe` (no recovery) should not
 trigger the same confirmation. Most reads need no gate at all. The
-**four-tier scheme** (`src/safety.ts`) that satisfies this requirement
-was developed collaboratively — three or five tiers were also viable;
-four was the resolution.
+**four-tier scheme** (`src/safety.ts`) satisfies it. I chose four tiers;
+three or five were also viable.
 
 **Requirement: the safety gate must fail closed.** A new action
 shipping without a classification must not silently become callable.
 Per-handler `if (!confirm)` checks (the upstream pattern) don't have
 this property — a handler can be added without the check and nothing
 catches it. The **registry-layer enforcement pattern** that satisfies
-this — gate sits at registration, unclassified actions throw,
-`safety-completeness` test asserts no drift on every CI run — was
-developed collaboratively. Middleware, decorator, and
-configuration-driven approaches were also considered.
+this — the gate sits at registration, and an unclassified action is
+skipped rather than registered — is the one I chose. Middleware,
+decorator and configuration-driven approaches were also considered.
 
 **Requirement: no escape hatch the LLM can route around.** The
 upstream `truenas_api_call` action let the model call any TrueNAS
 endpoint with arbitrary params. With it present, every other safety
-gate becomes cosmetic. Non-negotiable: it had to be removed
-entirely — not gated, not env-flagged, not even a tier 0 entry. The
+gate becomes cosmetic. Non-negotiable: the handler had to go, not be
+gated and not be env-flagged. The name stays classified tier 0, which
+is what keeps a later handler under it from registering. The
 implementation is straightforward (delete the action and its
 namespace); the requirement is the load-bearing piece.
 
 **Requirement: secrets must not reach the LLM context, and the
 filter must not over-redact benign identifiers.** Pre-call parameter
 filtering doesn't address response-side leakage, which is the
-dominant concern. Per-handler hand-crafted masking (the iXsystems
-approach) has the same fail-closed problem as per-handler
+dominant concern. Per-handler hand-crafted masking (the approach the
+archived iXsystems server took) has the same fail-closed problem as per-handler
 `confirm` — a new handler ships with no masking. The
 **post-call layered matcher** (exact keys + suffix patterns +
-`NEVER_REDACT` allowlist) in `src/filters.ts` was the pattern that
-emerged from collaboration. The layering specifically resolves two
-real bugs: pure exact matching missed `certificate_private_key` (and
-similar flat names), and pure suffix matching like `_key$`
+`NEVER_REDACT` allowlist) in `src/filters.ts` is the pattern that
+satisfies it. The layering specifically resolves two real bugs: pure
+exact matching missed `certificate_private_key` (and similar flat
+names), and pure suffix matching like `_key$`
 over-redacted benign identifiers like `pool_key`, `id_key`,
 `vdev_key`. The allowlist won't be obvious until you hit the
 over-redaction; it took an audit pass to discover.
 
 ### Things that came out of the audit pass
 
-A few specific issues caught during a pre-release audit, illustrative
-of the kind of bugs that ship in MCP servers when nobody is looking.
-The bugs were found and fixed during the collaborative implementation
-work, not by line-by-line code review on my part:
+A few specific issues caught during a pre-release audit. They were
+found and fixed during the implementation work:
 
 - **Late-response race in the WebSocket client.** A request times out;
   the caller's promise rejects via the timer. Then the server response
@@ -641,13 +653,17 @@ work, not by line-by-line code review on my part:
   needed to fail. Now that's an explicit policy with a typed
   `ReconnectAborted` error for the non-retryable cases.
 - **`system.general.update` schema was `Record<string, unknown>`.**
-  Strict object schema with `.strict()` rejects unknown keys. TrueNAS
-  occasionally adds undocumented fields between releases; better to
-  fail visibly and update the schema than to silently accept.
-- **Filter audit found 12+ missing sensitive field names** that
-  upstream had been quietly leaking — `auth_token`, `reconnect_token`,
-  `host_key`, `bind_password`, `recovery_codes`, plus the suffix
-  matcher catch-all for the `*_private_key` family.
+  The action now has a typed schema covering the documented fields, and
+  the registry refuses an unknown parameter on any action that changes
+  something, before the confirmation gate — a dropped parameter is
+  indistinguishable from one that took effect. The handler then copies
+  only the documented fields into the outgoing request. TrueNAS
+  occasionally adds undocumented fields between releases; better to fail
+  visibly and update the list than to silently accept.
+- **Filter audit found 12+ missing sensitive field names** —
+  `auth_token`, `reconnect_token`, `host_key`, `bind_password`,
+  `recovery_codes`, plus the suffix matcher catch-all for the
+  `*_private_key` family.
 
 ### Doc-source-of-truth gate
 
@@ -658,33 +674,29 @@ the source. CI fails if anyone edits `src/filters.ts` without updating
 the docs. `npm run audit:counts` produces the same numbers manually
 when developing. The requirement was "stale documentation is one of
 the most common failure modes in homelab tooling and I want a forcing
-function rather than discipline"; the specific test-driven
-implementation of that forcing function was developed collaboratively.
+function rather than discipline"; this test is that forcing function.
 
-### How the work was actually done
+### How the work was done
 
-Project requirements and safety non-negotiables — destructive actions
-must be classified and gated, the system must fail closed, no escape
-hatches that route around the gates, secrets must not reach the LLM
-context — were set by me from a sysadmin's perspective. The specific
-architectural patterns that satisfy those requirements (the four-tier
-classification, registry-layer enforcement, post-call layered response
-filter) were developed collaboratively with AI tooling (Claude Code).
-Code was reviewed at the architectural and behavioral level rather
-than line-by-line; the test suite (**52 test files**), the
-fail-closed registration gate, and the doc-sync CI gate exist partly
-to compensate for that review model. Architectural and behavioral
-correctness has been verified; mechanical line-level review of every
-diff has not, and that's a deliberate trade-off — the project shipped
-in 16 days instead of six months.
+I set the requirements and safety rules: destructive actions are to be
+classified and gated, the system is to fail closed, nothing is to route
+around the gates, and secrets are not to reach the model. I made the
+architectural decisions and set the rules the implementation had to
+satisfy.
 
-The outcome of this trade-off is auditable: the test suite is in
-`src/__tests__/`, the safety classification is a pure data file at
-`src/safety.ts`, the response filter is a pure function at
-`src/filters.ts`, and the CI gates are in `.github/workflows/`. None
-of those are hidden behind abstractions; a reviewer who wants to
-verify any architectural claim in this README can do so against the
-source in minutes.
+Verification goes beyond a passing test suite. Code changes now go
+through AI review against the rules I set, which has caught issues the
+tests missed, and recent fixes are mutation-tested — break the fix on
+purpose, confirm a named test fails. CI runs on every pull request into
+the default branch, an unclassified action cannot register, and a test
+gate fails if the documented action, tier and filter counts drift from
+the code.
+
+You can inspect the code behind this directly: the test suite is in
+`src/__tests__/` (**52 test files**), the safety classification is a
+pure data file at `src/safety.ts`, the response filter is a pure
+function at `src/filters.ts`, and the CI gates are in
+`.github/workflows/`.
 
 ---
 
@@ -735,5 +747,5 @@ Email: `admin@staticrevolution.com`
 ## Acknowledgments
 
 Forked from [spranab/truenas-mcp](https://github.com/spranab/truenas-mcp).
-Hardening, the WebSocket JSON-RPC migration, and ongoing development was
+Hardening, the WebSocket JSON-RPC migration, and ongoing development were
 done with assistance from Anthropic's Claude.

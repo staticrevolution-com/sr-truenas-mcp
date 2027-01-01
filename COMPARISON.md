@@ -8,9 +8,11 @@ The two alternatives evaluated:
 
 - **[spranab/truenas-mcp](https://github.com/spranab/truenas-mcp)** — the upstream
   project that sr-truenas-mcp was forked from (MIT, TypeScript, REST transport).
-- **[truenas/truenas-mcp](https://github.com/truenas/truenas-mcp)** — the
-  first-party MCP server published by iXsystems (GPL-3.0, Go, WebSocket transport),
-  flagged as a Research Preview in its README.
+- **[truenas/truenas-mcp](https://github.com/truenas/truenas-mcp)** — then the
+  first-party MCP server published by iXsystems (GPL-3.0, Go), flagged as a
+  Research Preview in its README. It was archived on 2026-12-01 and replaced by
+  [`truenas/mcp`](https://github.com/truenas/mcp) (AGPL-3.0, TypeScript), which
+  is what the summary table compares against.
 
 > **Note on a third project sometimes mentioned in this space.**
 > `dariusbakunas/truenas-mcp` does not exist. The author maintains a
@@ -31,36 +33,48 @@ relying on it.
 
 <!-- README-LIFT-START -->
 
-A short version suitable for the README:
+A short version suitable for the README. The other two projects' figures were
+read from their repositories on **2026-12-31**; ours are derived from this
+source tree by the test suite. The detailed sections further down were written
+on 2026-04-29 and describe the projects as they were then — both have moved on,
+and the date on each figure says which is which.
 
-| | sr-truenas-mcp | spranab/truenas-mcp | truenas/truenas-mcp |
+| | sr-truenas-mcp | spranab/truenas-mcp | truenas/mcp (official) |
 |---|---|---|---|
-| **Language / runtime** | TypeScript (Node.js 26, ~78MB single-file Linux binary) | TypeScript (Node.js) | Go (cross-platform binaries) |
-| **Transport** | WebSocket (`wss://`, JSON-RPC 2.0 / DDP) | REST (`https://`, Bearer token) | WebSocket (`wss://` only — `ws://` revokes the API key) |
-| **Action coverage** | **279 actions**, **17 categories** | 278 actions, 18 categories ([`c3b32e0`](https://github.com/spranab/truenas-mcp/commit/c3b32e0eb150809d98efbaae067fc37eb11dc3cf), 2026-12-24) | 52 tools, flat |
-| **MCP tool model** | Single hierarchical `truenas` tool with discovery modes | Single hierarchical `truenas` tool with discovery modes | 52 separate MCP tools (flat `tools/list`) |
-| **ZFS dataset ops** | Create, delete, update, snapshot CRUD, rollback, set-properties, permissions, ACLs | Create, delete, update, snapshot CRUD, rollback (verify per-action) | `create_dataset` and `query_datasets` only |
-| **Replication / cloud sync / cloud backup** | Yes | Yes | None |
-| **iSCSI / certificates / users / groups / cron** | Yes | Yes | None |
-| **Destructive-action safety** | 4-tier classification, two-phase confirm, fail-closed registration | Per-handler `if (!confirm)` checks | Dry-run mode (preview before execute) |
-| **Response filtering for secrets** | Centralized 3-layer filter (58 exact + 10 suffix + 15-entry allowlist) | None | Per-handler hand-crafted masking |
-| **Path & dataset-name validation** | Centralized validators on every filesystem and ZFS-side handler | None | None visible at the helper level |
-| **Tests** | Vitest, **52 test files** | None | 27 (Go test), 6 test files |
-| **CI** | Yes (build + test + audit) | None | Yes (build + test + cross-platform release) |
-| **License** | PolyForm Noncommercial 1.0.0 (source-available, free for non-commercial use) | MIT | GPL-3.0 |
-| **Status** | Released — v2.1.0 | Single-shot publication (2 commits, 2026-03-31) | "Research Preview — not recommended for production use" |
+| **Language / runtime** | TypeScript (Node.js 26, ~78MB single-file Linux binary) | TypeScript (Node.js) | TypeScript (npm package, container image) |
+| **Transport** | WebSocket (`wss://`, JSON-RPC 2.0 / DDP) | REST (`https://`, Bearer token) | TrueNAS middleware API |
+| **Action coverage** | **279 actions**, **17 categories** | 278 actions, 18 categories ([`c3b32e0`](https://github.com/spranab/truenas-mcp/commit/c3b32e0eb150809d98efbaae067fc37eb11dc3cf), 2026-12-24) | over 100 tools (its own figure) |
+| **MCP tool model** | Single hierarchical `truenas` tool with discovery modes | Single hierarchical `truenas` tool with discovery modes | Separate MCP tools (flat `tools/list`) |
+| **ZFS dataset ops** | Create, delete, update, snapshot CRUD, rollback, set-properties, permissions, ACLs | Create, delete, update, snapshot CRUD, rollback (verify per-action) | Datasets and snapshots, plus shares, apps, VMs, accounts, certificates and tasks |
+| **Replication / cloud sync / cloud backup** | Yes | Yes | Replication, snapshot tasks and cloud sync tasks |
+| **iSCSI / certificates / users / groups / cron** | Yes | Yes | iSCSI, certificates, users, groups and scheduled tasks |
+| **Destructive-action safety** | 4-tier classification, two-phase confirm, fail-closed registration | Per-handler `if (!confirm)` checks | Two-phase plan/confirm: a mutating tool requires form elicitation by default and is refused without it; the in-chat plan-and-token fallback is opt-in (`requireElicitation: false`) |
+| **Response filtering for secrets** | Centralized 3-layer filter (58 exact + 10 suffix + 15-entry allowlist), no way to switch off | Centralized at the output boundary ([`src/redact.ts`](https://github.com/spranab/truenas-mcp/blob/master/src/redact.ts)): field names, contextual names, and PEM private keys in any string. `TRUENAS_MCP_SHOW_SECRETS=1` switches it off | Per-tool lists of named fields, with individual reads bounded |
+| **Path & dataset-name validation** | Centralized validators: path on every filesystem-touching handler, dataset name on seven handlers that take one | None | Input schemas, plus path and reserved-dataset-name helpers |
+| **Tests** | Vitest, **52 test files** | 1 test file (`test/redaction.test.mjs`, `node --test`) | Yes |
+| **CI** | Yes (build + test + audit, on every push and pull request) | Release and registry workflows, on a tag | Yes |
+| **License** | PolyForm Noncommercial 1.0.0 (source-available, free for non-commercial use) | MIT | AGPL-3.0 |
+| **Status** | Released — v2.1.0 | v1.0.3, active | v0.3.0, "early access — do not connect it to production systems" |
+
+The third column was `truenas/truenas-mcp` until **2026-12-01**, when iXsystems
+archived that repository (read-only, no further updates) and replaced it with
+[`truenas/mcp`](https://github.com/truenas/mcp). By the time it was retired the
+archived one had grown well past the 52 tools the detailed section below
+describes — its own feature list ends at 112 tools, 49 of them confirmed before
+they execute.
 
 **When to choose which:**
 
 - **sr-truenas-mcp** if you want the broadest TrueNAS coverage *and* the safety
   surface to expose it to an LLM (tier-gated destructive actions, secret
   redaction, path validation) — and the licensing terms work for you.
-- **spranab/truenas-mcp** if you want comparable breadth on REST and don't need
-  the safety surface, the test suite, or ongoing maintenance.
-- **truenas/truenas-mcp** if you want the first-party implementation and your
-  workflows fit the 52 wizard-shaped tools (apps, capacity planning, basic
-  share creation). Their dataset/share/replication coverage is intentionally
-  narrow.
+- **spranab/truenas-mcp** if you want comparable breadth on REST, under a
+  permissive licence, and don't need the tier model, the test suite or the
+  response cap. Note that TrueNAS 26.0 removed the REST v2.0 API this depends
+  on, so it cannot reach a 26.0-or-later system.
+- **truenas/mcp** if you want the first-party implementation, support from the
+  vendor, or more than one system from one server — and you can work within an
+  early-access release that says not to point it at production.
 
 <!-- README-LIFT-END -->
 
@@ -153,7 +167,7 @@ sr-truenas-mcp adds:
   return and every MCP Resource.
 - **`src/validation.ts`** — `validateTrueNASPath` (every filesystem-touching
   handler — must start with `/mnt/`, no `..`, no null bytes) and
-  `validateDatasetName` (every ZFS-side handler — charset
+  `validateDatasetName` (seven ZFS-side handlers — charset
   `[a-zA-Z0-9._:/-]`, max 255 chars, no `..`, no null bytes).
 - **Runtime Zod validation** wrapping every handler.
 
@@ -161,18 +175,25 @@ The audit tool (`npm run audit:counts`) prints the current numbers.
 
 #### Test coverage
 
-Spranab's repo has no test files, no `test` script in `package.json`, and no
-test-framework dependency
-([repo root listing](https://github.com/spranab/truenas-mcp)).
+At the April 2026 fork, spranab's repo had no test files, no `test` script in
+`package.json` and no test-framework dependency. As of **2026-12-31** it has
+one: `test/redaction.test.mjs`, run by `node --test`, covering the redaction
+module.
 
 sr-truenas-mcp ships a Vitest suite across **52 test files**. CI runs the full
-suite plus `tsc --noEmit` and `npm audit` on every push.
+suite plus `tsc --noEmit` and `npm audit` on every push and pull request.
 
 #### Maintenance state
 
-Spranab's repo has 2 commits, both on 2026-03-31, and no commits since. The
-GitHub metadata shows 0 issues, 0 PRs ever. No CI workflow files. Effectively
-a single-shot publication.
+At the April 2026 fork, spranab's repo was 2 commits, both on 2026-03-31, with
+no CI workflow files and no issues or pull requests.
+
+That changed. As of **2026-12-31** it has 23 commits, the most recent on
+2026-12-24, releases up to v1.0.3, two GitHub Actions workflows (a release
+build and an MCP-registry publish, both triggered on a tag rather than on push
+or pull request), a Dockerfile, and centralized secret redaction added in
+v1.0.2. It is an actively maintained project, and the "no ongoing maintenance"
+this document recorded in April no longer describes it.
 
 ### Lineage and license
 
@@ -181,17 +202,28 @@ spranab/truenas-mcp is **MIT**, which permits the relicensing of derivative
 works under stricter terms but requires the original copyright notice and
 license text to be preserved. sr-truenas-mcp ships a `NOTICES` file
 reproducing spranab's MIT license text and copyright in full, alongside the
-PolyForm Noncommercial `LICENSE`. Section 2 of the public-release plan
-covers this.
+PolyForm Noncommercial `LICENSE`.
 
 ---
 
 ## sr-truenas-mcp vs truenas/truenas-mcp (official iXsystems)
 
-The official version is a small, opinionated MCP server from iXsystems,
-written in Go and published as a "Research Preview." It is the right starting
-point for many users — it has a real CI/release pipeline, cross-platform
-binaries, and excellent UX in the areas it covers. The two projects are
+> **This section is a 2026-04-29 snapshot of a repository that no longer
+> receives changes.** iXsystems archived `truenas/truenas-mcp` on **2026-12-01**
+> and replaced it with [`truenas/mcp`](https://github.com/truenas/mcp), which is
+> a different codebase (TypeScript rather than Go) under a different licence
+> (AGPL-3.0 rather than GPL-3.0). The summary table above describes that
+> successor. Between April and its retirement the archived project grew a great
+> deal — full dataset, snapshot, replication, share, app, VM, network and
+> account coverage, a read-only mode, per-tool allow and deny lists,
+> confirmation with form elicitation, secret redaction and an output size cap.
+> Everything below understates it, and is kept only to show what the comparison
+> rested on at the time.
+
+The official version was a small, opinionated MCP server from iXsystems,
+written in Go and published as a "Research Preview." It was the right starting
+point for many users — it had a real CI/release pipeline, cross-platform
+binaries, and excellent UX in the areas it covered. The two projects were
 optimizing for different things.
 
 The data below is from
@@ -280,7 +312,7 @@ Both projects take safety seriously, just differently:
 | Preview before destructive action | `dry_run: true` returns structured preview from the same call | Two-phase: first call returns warning text; second call with `confirm: true` (+ `reason` for tier 1) executes |
 | Action classification | None centralized; each tool decides whether to support dry-run | 4-tier map in `src/safety.ts`; tier 0 actions never registered, tier 1 require `reason`, tier 2 require `confirm`, tier 3 open |
 | Secret redaction | Per-handler hand-crafted masking (e.g. `query_directory_services` masks passwords/keytabs, `query_vms` excludes "display passwords") | Centralized `filterSensitiveFields` applied to every return — handlers cannot forget |
-| Path validation | No central helper visible at the file structure level **VERIFY** | `validateTrueNASPath` enforced on every filesystem-touching handler; `validateDatasetName` enforced on every ZFS-side handler |
+| Path validation | No central helper visible at the file structure level **VERIFY** | `validateTrueNASPath` enforced on every filesystem-touching handler; `validateDatasetName` run by seven handlers that take a dataset name |
 | Failure mode for new handlers | New tool with no masking ships with no masking; no enforcement | New action with no tier ships unable to register; CI runs `npm run audit:counts` to keep numbers honest |
 
 Neither approach is strictly better. Dry-run is simpler and gives the LLM

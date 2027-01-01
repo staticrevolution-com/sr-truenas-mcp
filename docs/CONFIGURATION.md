@@ -325,9 +325,11 @@ names the size, names the cap and points at the action's own `limit` / `offset`
 something smaller that looks complete, which is worse than no answer.
 
 The default was chosen against measured sizes on a real system: of 83 tier-3
-read responses, `dataset_list` was 3.5 MiB, `app_available` 1.4 MiB,
-`snapshot_list` 1.0 MiB, and the fourth largest was 76 KiB. A 100 KiB cap would
-have intercepted three routine reads.
+read responses, three were very large — `dataset_list`, `app_available` and
+`snapshot_list`, all between roughly 1 MiB and 3.5 MiB — and the fourth
+largest was 76 KiB. Any cap between those figures refuses the same three reads
+and passes the other 80; 256 KiB is chosen for room above the 76 KiB
+fourth-largest rather than just above it.
 
 `filesystem_get` is exempt: it exists to return bytes and its caller already
 sets a budget with `max_bytes` (1 MiB default, 16 MiB ceiling).
