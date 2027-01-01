@@ -551,7 +551,7 @@ ours are derived from this source tree by the test suite.
 | **Secret redaction** | Centralized, no way to switch off | Centralized, with an opt-out | Per-tool lists of named fields |
 | **Tests / CI** | Vitest, **54 test files** / on every push and pull request | 1 test file / on a release tag | Yes / yes |
 | **License** | PolyForm-NC 1.0.0 | MIT | AGPL-3.0 |
-| **Status** | v2.1.0 | v1.0.3, active | v0.3.0, early access |
+| **Status** | v2.1.1 | v1.0.3, active | v0.3.0, early access |
 
 The third column was `truenas/truenas-mcp` until 2026-12-01, when iXsystems
 archived that repository and replaced it with `truenas/mcp`. The archived one
