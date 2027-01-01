@@ -232,16 +232,28 @@ describe("Doc-sync drift gate (B7)", () => {
   });
 
   describe("Validation surface in src/tools/", () => {
+    // Both patterns anchor on the VALIDATOR NAME, not on the words that
+    // happened to follow the figure. They did not: one matched `N call sites
+    // across` and the other `N call sites:`, so both counts moved the moment
+    // either sentence was rephrased, and the first pattern then matched the
+    // OTHER validator's line and compared the wrong two numbers.
     it("CLAUDE.md validateTrueNASPath call-site count matches source", () => {
       const actual = countCallSites(toolFiles, /validateTrueNASPath\(/);
-      const claimed = extractNumber(claudeMd, "path-validation", /(\d+) call sites across/);
+      const claimed = extractNumber(
+        claudeMd,
+        "path-validation",
+        /\*\*`validateTrueNASPath\(path\)`\*\*[^\n]*?(\d+) call sites/,
+      );
       expect(claimed).toBe(actual);
     });
 
     it("CLAUDE.md validateDatasetName call-site count matches source", () => {
       const actual = countCallSites(toolFiles, /validateDatasetName\(/);
-      // Phrased as "3 call sites: ..." in CLAUDE.md
-      const claimed = extractNumber(claudeMd, "dataset-validation", /(\d+) call sites:/);
+      const claimed = extractNumber(
+        claudeMd,
+        "dataset-validation",
+        /\*\*`validateDatasetName\(name\)`\*\*[^\n]*?(\d+) call sites/,
+      );
       expect(claimed).toBe(actual);
     });
 
@@ -373,6 +385,7 @@ describe("Previously ungated doc claims", () => {
   const comparison = read(resolve(REPO, "COMPARISON.md"));
   const security = read(resolve(REPO, "SECURITY.md"));
   const indexTs = read(resolve(SRC, "index.ts"));
+  const toolSurface = read(resolve(REPO, "docs/TOOL-SURFACE-EVALUATION.md"));
 
   const perCategory = new Map<string, number>();
   for (const tool of registry.tools.values()) {
@@ -443,9 +456,14 @@ describe("Previously ungated doc claims", () => {
   });
 
   describe("Action and category totals outside CLAUDE.md", () => {
+    // TOOL-SURFACE-EVALUATION.md is a deliberately unedited dated document, but
+    // its header states the CURRENT figure and says that figure is asserted
+    // against `src/`. It said 276 against a registry of 279, so the sentence
+    // claiming it was gated was the only thing holding it up. It is gated here.
     it.each([
       ["README.md", readme],
       ["COMPARISON.md", comparison],
+      ["docs/TOOL-SURFACE-EVALUATION.md", toolSurface],
     ])("%s's bolded action count matches the registry", (_name, text) => {
       const m = [...text.matchAll(/\*\*(\d+) actions\*\*/g)].map((x) => Number(x[1]));
       const plain = [...text.matchAll(/^(\d+) actions across (\d+) categories/gm)].map((x) => [
@@ -575,9 +593,14 @@ describe("The comparison table's own-project test cell", () => {
       ).toBe(testFiles.length);
     }
     // The other projects' cells are dated measurements of someone else's
-    // repo and are deliberately not touched.
-    expect(cells[3]).toContain("0");
-    expect(cells[4]).toContain("27");
+    // repo, re-read on 2026-12-31. Nothing here can re-derive them, so they
+    // are pinned verbatim: an edit to either fails this test, which is the
+    // prompt to go and measure the repository again rather than to adjust
+    // the literal. Pinning the whole cell rather than a substring is
+    // deliberate \u2014 `toContain("0")` passed on "0 / no" and would also have
+    // passed on "10 test files", which is the drift it was meant to catch.
+    expect(cells[3]).toBe("1 test file / on a release tag");
+    expect(cells[4]).toBe("Yes / yes");
   });
 });
 
@@ -678,6 +701,31 @@ describe("docs/DECISIONS.md counts match the source", () => {
   });
 
   /**
+   * The same figure, stated again in the README's tier table and in
+   * CLAUDE.md. It was added there because the README had described tier 3 as
+   * reads and queries only while this page already said otherwise, so the two
+   * contradicted each other where a reader could see both. Three statements of
+   * one number is three things to drift, which is why all three are read from
+   * the same source here rather than checked against each other \u2014 two
+   * documents agreeing is not corroboration when one was copied from the
+   * other.
+   */
+  it("the tier-3 write count is the same in the README and CLAUDE.md", () => {
+    const open = Object.entries(ACTION_TIERS)
+      .filter(([, tier]) => tier === SafetyTier.Open)
+      .map(([action]) => action);
+    const writes = open.filter((a) => !isReadAction(a)).length;
+    expect(writes, "no tier-3 action changes anything").toBeGreaterThan(0);
+
+    const pattern = /plus (\d+) that\s*\n?\s*change something but are cheap to undo/;
+    for (const file of ["README.md", "CLAUDE.md"]) {
+      const m = read(resolve(REPO, file)).match(pattern);
+      expect(m, `${file} no longer states the tier-3 write count`).not.toBeNull();
+      expect(Number(m![1]), `${file} states the wrong tier-3 write count`).toBe(writes);
+    }
+  });
+
+  /**
    * Checks the page's in-handler count against three things: that the audit
    * script printed a count at all, that the count is a positive integer, and
    * that the script and this file's own `countConfirmGuards` agree. The third
@@ -698,5 +746,202 @@ describe("docs/DECISIONS.md counts match the source", () => {
     // And the script itself is gated, against this file's own derivation.
     expect(reported).toBe(countConfirmGuards(toolFiles));
     expect(claim("in-handler confirmation count", /(\d+) handlers do/)).toBe(reported);
+  });
+});
+
+/**
+ * Two claims that went wrong in the same way: a document named something in
+ * the source, and nothing checked that the source still said it.
+ *
+ * `README.md` and `docs/ARCHITECTURE.md` both named a test file,
+ * `safety-completeness.test.ts`, that has never existed in this repository —
+ * the README citing it as the gate that catches an unclassified action.
+ * ARCHITECTURE also listed `handlers.test.ts`, likewise absent. A reader
+ * checking the strongest safety claim in the README would have found no such
+ * file, which is worse than the claim being merely unverified.
+ *
+ * And the two validator call-site counts sat in README and CLAUDE.md as
+ * **23** and **3** against a real **25** and **8** while CI was green, because
+ * the existing gate read CLAUDE.md's phrasing only. Both counts are now read
+ * out of every living document that states one AS A DIGIT, in either the
+ * `N call sites` or the `N sites` form. That scope is exact and the earlier
+ * wording here was not: it claimed every document, and `docs/ARCHITECTURE.md`
+ * then passed this gate twice over while saying `23 sites` and `three sites`
+ * \u2014 once because the pattern wanted the word `call`, and once because a
+ * spelled-out numeral is not a digit. Both holes are closed below, the second
+ * by refusing the spelled-out form outright rather than by trying to parse
+ * it.
+ *
+ * Scope: the living documents. `plans/` and `CHANGELOG.md` name files and
+ * figures as of a dated release and are correct as history; gating them would
+ * force rewriting the record.
+ */
+describe("Documents name things that exist", () => {
+  const LIVING = ["README.md", "CLAUDE.md", "COMPARISON.md", "CONTRIBUTING.md", "SECURITY.md"];
+  const livingDocs: Array<[string, string]> = [
+    ...LIVING.map((n) => [n, read(resolve(REPO, n))] as [string, string]),
+    ...readdirSync(resolve(REPO, "docs"))
+      .filter((f) => f.endsWith(".md"))
+      .map((f) => [`docs/${f}`, read(resolve(REPO, "docs", f))] as [string, string]),
+  ];
+
+  const present = new Set(
+    readdirSync(resolve(SRC, "__tests__")).filter((f) => f.endsWith(".test.ts")),
+  );
+
+  it("reads the documents and the suite it is comparing", () => {
+    // POSITIVE CONTROL. A pattern that matches nothing, and a document set
+    // that is empty, both look identical to a passing gate from outside.
+    expect(livingDocs.length).toBeGreaterThan(6);
+    for (const [name, text] of livingDocs) {
+      expect(text.length, `${name} read as empty`).toBeGreaterThan(0);
+    }
+    expect(present.size).toBeGreaterThan(20);
+    expect([..."see `safety-completeness.test.ts`".matchAll(/([a-z0-9-]+\.test\.ts)/g)]
+      .map((m) => m[1])).toEqual(["safety-completeness.test.ts"]);
+    // And the file that was cited really is the one that is missing.
+    expect(present.has("safety-completeness.test.ts")).toBe(false);
+    expect(present.has("safety.test.ts")).toBe(true);
+  });
+
+  it.each(livingDocs)("%s names no test file that is absent from the suite", (name, text) => {
+    const named = [...text.matchAll(/([a-z0-9-]+\.test\.ts)/g)].map((m) => m[1]);
+    const missing = [...new Set(named)].filter((f) => !present.has(f));
+    expect(missing, `${name} names ${missing.join(", ")}, which ${
+      missing.length === 1 ? "is not" : "are not"
+    } in src/__tests__`).toEqual([]);
+  });
+
+  /**
+   * Read over the WHOLE DOCUMENT, attributing each figure to the validator
+   * named nearest before it. Two narrower versions were measured, and both
+   * called a document clean while it stated a wrong count:
+   *
+   * - A window around the name (`validateDatasetName[^.]{0,120}?(N) call
+   *   sites`) matched nothing in CLAUDE.md, whose sentence puts a full stop
+   *   between the name and the figure.
+   * - Line by line matched nothing in `docs/ARCHITECTURE.md`, which names the
+   *   validator in one paragraph and states the count in the next. That file
+   *   said `23 sites` against a real 25 and this gate reported it clean.
+   *   Widening the pattern to accept `N sites` did NOT fix that, which is the
+   *   part worth keeping: the pattern was never the problem, the attribution
+   *   was, and a pattern fix that leaves it alone reads exactly like a fix.
+   *
+   * Nearest-preceding over the document still handles the case line-scoping
+   * was introduced for: CLAUDE.md's dataset entry closes by mentioning
+   * `validateTrueNASPath` for defense in depth, and that mention falls AFTER
+   * the figure, so it cannot capture it.
+   */
+  /**
+   * How far before a figure the validator's name may sit and still be read as
+   * the owner of it. Derived, not picked: across the living documents the real
+   * claims sit at 102, 140, 180 and 428 characters, and the one unrelated
+   * match \u2014 `53 sites` in a field report, counting grep hits in middleware
+   * source \u2014 sits at 2483. 800 leaves roughly 2x headroom above the furthest
+   * real claim and 3x clearance below the false one.
+   *
+   * \u26a0 A window that silently drops a real claim is the exact failure this
+   * gate has already had twice, so the population check below names the two
+   * documents that must still contribute. Widen this only with a measurement.
+   */
+  const ATTRIBUTION_WINDOW = 800;
+
+  const VALIDATORS: Array<[string, RegExp]> = [
+    ["validateTrueNASPath", /validateTrueNASPath\(/],
+    ["validateDatasetName", /validateDatasetName\(/],
+  ];
+
+  /**
+   * Every `(validator, stated)` pair any living document attaches to a
+   * validator, attributed to the validator named nearest before the figure and
+   * within `ATTRIBUTION_WINDOW` of it. Attributing to any validator mentioned
+   * nearby is wrong here and was measured wrong: CLAUDE.md's dataset-name entry
+   * closes by mentioning `validateTrueNASPath` for defense in depth, and that
+   * mention falls AFTER the figure, so nearest-BEFORE is what keeps it from
+   * capturing the 8 as a claim about the path validator's 25.
+   *
+   * \u26a0 This comment said "on its line" for one commit after the code stopped
+   * being line-scoped, and sat twenty lines under another comment saying the
+   * opposite. A stale comment beside a gate is worse than one anywhere else: it
+   * is read as a description of what is checked, by the next person deciding
+   * whether their claim is covered.
+   */
+  function statedCounts(text: string): Array<[string, number]> {
+    const out: Array<[string, number]> = [];
+    for (const m of text.matchAll(/(\d+)\s+(?:call\s+)?sites\b/gi)) {
+      let owner: string | null = null;
+      let at = -1;
+      for (const [name] of VALIDATORS) {
+        const i = text.lastIndexOf(name, m.index!);
+        if (i !== -1 && i > at) {
+          at = i;
+          owner = name;
+        }
+      }
+      if (owner && m.index! - at <= ATTRIBUTION_WINDOW) out.push([owner, Number(m[1])]);
+    }
+    return out;
+  }
+
+  /**
+   * A count written as a WORD is invisible to every numeric pattern here, and
+   * `docs/ARCHITECTURE.md` carried `three sites` against a real 8 for as long
+   * as this gate has existed. Rather than teach the gate to read English
+   * numerals \u2014 which is a second parser to keep in step with the first \u2014 the
+   * form itself is refused: write the digit, and the gate above checks it.
+   */
+  const SPELLED = /\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:call\s+)?sites\b/gi;
+
+  it.each(livingDocs)("%s states no validator count as a word", (name, text) => {
+    const found = [...text.matchAll(SPELLED)]
+      .filter((m) =>
+        VALIDATORS.some(([v]) => {
+          const i = text.lastIndexOf(v, m.index!);
+          return i !== -1 && m.index! - i <= ATTRIBUTION_WINDOW;
+        }),
+      )
+      .map((m) => m[0]);
+    expect(
+      found,
+      `${name} writes a call-site count as a word (${found.join(", ")}). No pattern in this file can read that, so the figure would go unchecked. Write it as a digit, e.g. "8 call sites"`,
+    ).toEqual([]);
+  });
+
+  it("the corpus states validator call-site counts at all", () => {
+    // POPULATION CHECK. Without it, a pattern that stopped matching would
+    // report every document clean, which is the failure this replaced.
+    const all = livingDocs.flatMap(([, text]) => statedCounts(text));
+    expect(all.length, "no living document states a validator call-site count").toBeGreaterThan(1);
+    const named = new Set(all.map(([n]) => n));
+    for (const [name] of VALIDATORS) {
+      expect(named, `nothing states a count for ${name}`).toContain(name);
+    }
+    // And it reads CLAUDE.md, which is the document the first version of this
+    // gate silently skipped. README states its two as bare parentheticals on
+    // lines that name no validator; those are covered positionally below, and
+    // the assertion there is what keeps them from disappearing.
+    for (const doc of ["CLAUDE.md", "docs/ARCHITECTURE.md"]) {
+      expect(
+        statedCounts(read(resolve(REPO, doc))).length,
+        `${doc} states no validator call-site count this gate can see. Either the counts were removed, or ATTRIBUTION_WINDOW is now too narrow to reach them \u2014 both are the failure this check exists for`,
+      ).toBeGreaterThan(1);
+    }
+  });
+
+  it.each(livingDocs)("%s's validator call-site counts match src/tools", (name, text) => {
+    const actual = new Map(VALIDATORS.map(([n, re]) => [n, countCallSites(toolFiles, re)]));
+    for (const [, n] of actual) expect(n, "a validator has no call sites at all").toBeGreaterThan(0);
+    for (const [validator, stated] of statedCounts(text)) {
+      expect(stated, `${name} says ${stated} call sites for ${validator}`).toBe(actual.get(validator));
+    }
+    // README states them as bare parentheticals, on lines that name neither
+    // validator, so they are checked positionally against the pair.
+    if (name === "README.md") {
+      const bare = [...text.matchAll(/\((\d+) call sites[^)]*\)/g)].map((m) => Number(m[1]));
+      expect(bare, "README states no validator call-site counts").toEqual([
+        actual.get("validateTrueNASPath"),
+        actual.get("validateDatasetName"),
+      ]);
+    }
   });
 });

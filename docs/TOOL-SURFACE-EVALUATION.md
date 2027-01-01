@@ -8,8 +8,8 @@ is the analysis and the recommended position.
 
 > **Read this as a dated document; its body is deliberately unedited.**
 > Every "270" below is the surface **as of 2026-05-18**; the dispatcher
-> registers **276** today, and the count is asserted against `src/` elsewhere
-> in this repo. Nothing in the argument turns on the exact figure.
+> registers **279 actions** today, and that figure is asserted against `src/`
+> by the test suite. Nothing in the argument turns on the exact figure.
 >
 > One premise is worth re-checking rather than inheriting: §2 argues that a
 > single tool makes a per-token grant all-or-nothing by tool name. The gateway

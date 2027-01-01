@@ -31,7 +31,8 @@ definition is cheaper than 279. The argument is structural: the
 difference is visible in a `tools/list` response.
 
 **Chosen against** splitting the surface into one flat tool per action,
-which is what the first-party iXsystems server does with its 52 tools.
+which is what the first-party iXsystems server did with its 52 tools at
+the time, and what its successor still does.
 The flat form is easier for a client to introspect and removes a
 discovery round trip. The trade is real: a session that uses exactly one
 action pays an extra call under this design and nothing under the flat

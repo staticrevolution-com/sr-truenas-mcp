@@ -5,15 +5,12 @@ section](../README.md#architecture) of the README. The README's
 version is what most readers need; this one covers the implementation
 in enough detail to navigate the codebase or evaluate the design.
 
-A note on attribution before the technical content: the requirements
-that drive this architecture (classify destructive actions by
-remediation cost, fail closed, no escape hatch the LLM can route
-around, redact secrets without over-redacting benign identifiers)
-were set by the project author from a sysadmin's perspective. The
-specific patterns documented below — the four-tier scheme, the
-registry-layer enforcement, the layered response filter — were
-developed collaboratively with AI tooling (Claude Code). The
-"why X and not Y" subsections that follow describe the reasoning
+A note before the technical content: the requirements that drive this
+architecture (classify destructive actions by remediation cost, fail
+closed, no escape hatch the LLM can route around, redact secrets
+without over-redacting benign identifiers) were set by the project
+author from a sysadmin's perspective, and predate the implementation.
+The "why X and not Y" subsections that follow describe the reasoning
 that resolved each pattern; the requirements that motivated the
 exercise are upstream of those resolutions. See the README's
 [Development approach](../README.md#development-approach) section
@@ -85,23 +82,22 @@ src/
 ├── version.ts        Build version (injected via esbuild --define)
 ├── types.ts          Shared types
 ├── tools/
-│   ├── alert.ts          ~32 actions
-│   ├── filesystem.ts     ~38 actions
-│   ├── network.ts        ~34 actions
-│   ├── replication.ts    ~49 actions
-│   ├── sharing.ts        ~36 actions
-│   ├── storage.ts        ~32 actions
-│   ├── system.ts         ~24 actions
-│   ├── vm.ts             ~33 actions
-│   └── index.ts          buildRegistry — wires all 8 modules
-└── __tests__/
+│   ├── alert.ts          32 actions
+│   ├── filesystem.ts     40 actions
+│   ├── jobs.ts            2 actions
+│   ├── network.ts        34 actions
+│   ├── replication.ts    49 actions
+│   ├── sharing.ts        36 actions
+│   ├── storage.ts        34 actions
+│   ├── system.ts         26 actions
+│   ├── vm.ts             33 actions
+│   └── index.ts          buildRegistry — wires all 9 modules
+└── __tests__/            the suite; a few of the load-bearing files
     ├── safety.test.ts
-    ├── safety-completeness.test.ts
     ├── registry.test.ts
     ├── client.test.ts
     ├── validation.test.ts
     ├── filters.test.ts
-    ├── handlers.test.ts
     ├── resources.test.ts
     ├── preflight.test.ts
     ├── logger.test.ts
@@ -149,9 +145,10 @@ operators include `=`, `!=`, `>`, `>=`, `<`, `<=`, `~`, `in`, `nin`,
 The TrueNAS REST API v2.0 isn't documented in the current TrueNAS
 manual — the canonical surface in the published docs is 100%
 WebSocket JSON-RPC 2.0. The official `truenas/truenas-mcp` from
-iXsystems is wss-only and explicitly refuses unencrypted `ws://`
-(the middleware revokes API keys used over plaintext). That's the
-direction signal.
+iXsystems was wss-only and explicitly refused unencrypted `ws://`
+(the middleware revokes API keys used over plaintext). That was the
+direction signal, and TrueNAS 26.0 settled it by removing
+`/api/v2.0/*` entirely.
 
 The migration also eliminated a class of bugs: the REST API passed
 dataset and pool IDs as URL path segments, which require URL
@@ -215,8 +212,9 @@ stateDiagram-v2
 ```
 
 The hierarchy means the model's prompt budget pays for one tool
-definition (the `truenas` tool, ~200 tokens) regardless of how many
-actions it ends up using in a session. Discovery is a runtime call,
+definition (the `truenas` tool) regardless of how many actions it ends
+up using in a session. The size of that saving has not been measured;
+see [`COMPARISON.md`](../COMPARISON.md). Discovery is a runtime call,
 not a tools/list cost.
 
 ### Why detail mode is a separate mode and not a wider budget
@@ -319,8 +317,8 @@ The registry approach is fail-closed:
 // src/registry.ts (sketch)
 register(action) {
   const tier = ACTION_TIERS[action.name];
-  if (tier === undefined) throw new Error(`Unclassified action: ${action.name}`);
-  if (tier === 0) return;  // never register
+  if (tier === undefined) return;  // unclassified: not registered
+  if (tier === 0) return;          // blocked: never registered
   this.actions.set(action.name, { ...action, tier });
 }
 
@@ -338,9 +336,10 @@ execute(name, params) {
 }
 ```
 
-A new action shipped without a tier classification fails at registration.
-The `safety-completeness` test verifies the tier map matches the
-registered set on every CI run. Drift is caught immediately.
+A new action shipped without a tier classification is not registered,
+so it is not callable. `src/__tests__/safety.test.ts` verifies the tier
+map matches the registered set on every CI run, which is what keeps the
+two from drifting apart.
 
 The 32 in-handler `confirm` checks that survived from upstream remain
 as defense in depth; they are not the primary gate.
@@ -587,8 +586,8 @@ missing entirely — on **non-JSON text**, which is the branch that previously
 returned its input unchanged.
 
 **There is no entropy or bare-length heuristic, and that is a measurement
-rather than a preference.** Against 6.2 MB of real responses from 83 tier-3
-read actions on a live system, these patterns match **nothing**, while the
+rather than a preference.** Against the real responses of 83 tier-3 read
+actions on a live system, these patterns match **nothing**, while the
 generic candidates tried alongside them matched:
 
 | Candidate rule | Hits on real read output |
@@ -626,17 +625,16 @@ and overridable with `TRUENAS_MAX_RESPONSE_BYTES` (`0` disables it).
 **The number came from measuring, not from the obvious choice.** Of those same
 83 real read responses:
 
-| Action | Size |
-|---|---|
-| `dataset_list` | 3.53 MiB |
-| `app_available` | 1.44 MiB |
-| `snapshot_list` | 0.96 MiB |
-| 4th largest | 76 KiB |
+Three stood out — `dataset_list`, `app_available` and `snapshot_list`, all
+between roughly 1 MiB and 3.5 MiB — and the fourth largest was 76 KiB.
 
-So a 100 KiB cap — the number that first suggests itself — would have
-intercepted three routine, correct reads, and `dataset_list` is about as
-routine as this server gets. 256 KiB sits above the long tail and still refuses
-the three that would otherwise put megabytes into a context window.
+Those three are routine, correct reads, and `dataset_list` is about as routine
+as this server gets — so the cap has to sit above the long tail rather than
+below them. Any cap between 76 KiB and roughly 1 MiB refuses
+exactly those three and passes the other 80, so the measurement does not by
+itself pick a figure in that range; 256 KiB is chosen for room above the
+76 KiB fourth-largest, so ordinary growth in a response does not start
+refusing reads that are fine today.
 
 **Scrub first, cap second.** Cutting first and scrubbing the remainder would
 let a credential that straddles the cut survive as an unmatched fragment: the
@@ -679,10 +677,11 @@ filesystem-touching handler. The rules:
   trusted to the OS.
 - No null bytes. Defense against truncation tricks.
 
-The validator runs at 23 sites across `filesystem.ts`, `sharing.ts`
-(SMB / NFS share `path`, iSCSI extent file `path`), `replication.ts`
-(cloudsync / cloud_backup / rsync `path`), and `network.ts` (user
-`home`).
+The validator runs at 25 call sites across `filesystem.ts`,
+`sharing.ts` (SMB / NFS share `path`, iSCSI extent file `path`),
+`replication.ts` (cloudsync / cloud_backup / rsync `path`),
+`network.ts` (user `home`) and `storage.ts`
+(`dataset_set_permissions`).
 
 `validateDatasetName(name)` is the lighter validator for ZFS dataset
 names (e.g., `tank/data`):
@@ -692,10 +691,12 @@ names (e.g., `tank/data`):
 - No `..`
 - No null bytes
 
-It runs at three sites: `dataset_create` and `replication_create`'s
-`source_datasets[]` and `target_dataset`. `dataset_create` also routes
-`/mnt/`-prefixed input through `validateTrueNASPath` for defense in
-depth.
+It runs at 8 call sites, in seven handlers: `dataset_zfs_query`,
+`dataset_create`, `dataset_delete`, `snapshot_list` and
+`snapshot_rollback` in `storage.ts`, and `replication_create`
+(`source_datasets[]` and `target_dataset`) and `replication_restore`
+in `replication.ts`. `dataset_create` also routes `/mnt/`-prefixed
+input through `validateTrueNASPath` for defense in depth.
 
 ## Schema validation
 
@@ -718,8 +719,11 @@ A few high-risk methods have particularly tight schemas:
 - **`vm.device.create`** — `dtype` enum.
 - **`interface.create`** — `type` enum and name pattern.
 - **`disk.wipe`** — `mode` enum (`QUICK`/`FULL`/`SECURE`).
-- **`system.general.update`** — strict object schema covering only
-  documented fields, with `.strict()` to reject unknown keys.
+- **`system.general.update`** — object schema covering only the
+  documented fields. Unknown keys are refused by the registry before
+  dispatch, not by the schema: parameters are parsed with Zod's default
+  `.strip()`, so an unknown key is dropped rather than rejected, and the
+  registry compares what was sent against what the action declares.
 
 The motivation: TrueNAS occasionally adds undocumented fields between
 releases. Better for the schema to fail visibly and update than to

@@ -89,7 +89,9 @@ written by the tool that opened the change, not to this standard.
 
 ## Coding standards
 
-- TypeScript, ES modules, Node 26 LTS target.
+- TypeScript, ES modules. `package.json` declares Node 18 or later and
+  `tsconfig.json` targets ES2022; CI, the standalone binary and the
+  container image all build and run on Node 26.
 - Tests live under `src/__tests__/`, mirroring the source structure.
   Vitest is the runner.
 - New TrueNAS actions: add the handler to the appropriate
