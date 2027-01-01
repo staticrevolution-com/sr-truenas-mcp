@@ -382,8 +382,6 @@ export function filterSensitiveFields(data: unknown): unknown {
  * are fine today.
  *
  * Override with `TRUENAS_MAX_RESPONSE_BYTES`; `0` disables the cap.
- *
- * Override with `TRUENAS_MAX_RESPONSE_BYTES`; `0` disables the cap.
  */
 export const DEFAULT_MAX_RESPONSE_BYTES = 256 * 1024;
 

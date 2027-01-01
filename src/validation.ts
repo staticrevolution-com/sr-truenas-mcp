@@ -1,11 +1,39 @@
 /**
  * Path / dataset-name validation for TrueNAS operations.
- * Prevents path traversal attacks and access outside /mnt/.
+ * Prevents path traversal and access outside /mnt/.
  */
 
 /**
+ * Whether a path contains a `..` path COMPONENT, which is the only form that
+ * traverses.
+ *
+ * `..` between other characters is an ordinary filename: `backup..2026` is a
+ * directory called "backup..2026", and every consumer of these paths resolves
+ * them on the TrueNAS host, where that is all it can mean. Refusing the
+ * substring rejected such names outright, and they are names a pool accepts.
+ *
+ * The split is on `\\` as well as `/`, which KEEPS a refusal rather than
+ * adding one. A backslash is a legal character in a Linux filename, so it is
+ * not a separator to the middleware — but an SMB share path is read by
+ * software whose client protocol does treat it as one. Matching components on
+ * `/` alone would start accepting `/mnt/tank/..\\etc`, which the substring rule
+ * refused; splitting on `\\` holds that line. Everything this function refuses,
+ * the substring rule refused too: the new rule is a strict subset, so no path
+ * that worked before stops working.
+ *
+ * Encoded forms (`%2e%2e`) are deliberately NOT decoded: nothing downstream
+ * decodes them either. Paths reach the middleware inside a JSON-RPC parameter
+ * list, and the two file-transfer actions send them in a multipart body
+ * rather than in a URL, so `%2e%2e` arrives as those six literal characters
+ * and is an ordinary, if odd, filename component.
+ */
+function hasTraversalComponent(path: string): boolean {
+  return path.split(/[\\/]/).includes("..");
+}
+
+/**
  * Validate and normalize a TrueNAS filesystem path.
- * Must start with /mnt/, no .., no null bytes.
+ * Must start with /mnt/, no `..` path component, no null bytes.
  * Returns the normalized path or throws an error.
  */
 export function validateTrueNASPath(path: string): string {
@@ -21,9 +49,9 @@ export function validateTrueNASPath(path: string): string {
   // Normalize: collapse multiple slashes, resolve . but NOT ..
   const normalized = path.replace(/\/+/g, "/").replace(/\/\.$/, "").replace(/\/\.\//g, "/");
 
-  // Reject path traversal
-  if (normalized.includes("..")) {
-    throw new Error("Path must not contain '..' (path traversal)");
+  // Reject path traversal: a `..` COMPONENT, not the substring.
+  if (hasTraversalComponent(normalized)) {
+    throw new Error("Path must not contain a '..' path component (path traversal)");
   }
 
   // Must start with /mnt/
@@ -33,6 +61,14 @@ export function validateTrueNASPath(path: string): string {
 
   return normalized;
 }
+
+const DATASET_COMPONENT = /^[A-Za-z0-9_\-.: ]+$/;
+
+const DELIMITER_REASON = {
+  "@": "the snapshot delimiter",
+  "#": "the bookmark delimiter",
+  "%": "reserved by ZFS",
+} as const;
 
 /**
  * Validate a TrueNAS dataset name, e.g. "tank/data".
@@ -77,14 +113,6 @@ export function validateTrueNASPath(path: string): string {
  *
  * Returns the name unchanged, or throws.
  */
-const DATASET_COMPONENT = /^[A-Za-z0-9_\-.: ]+$/;
-
-const DELIMITER_REASON = {
-  "@": "the snapshot delimiter",
-  "#": "the bookmark delimiter",
-  "%": "reserved by ZFS",
-} as const;
-
 export function validateDatasetName(name: string): string {
   if (!name || typeof name !== "string") {
     throw new Error("Dataset name is required and must be a string");
@@ -178,8 +206,8 @@ export function validateHomeDirectory(home: string): string {
 
   const normalized = home.replace(/\/+/g, "/").replace(/\/\.$/, "").replace(/\/\.\//g, "/");
 
-  if (normalized.includes("..")) {
-    throw new Error("Home directory must not contain '..' (path traversal)");
+  if (hasTraversalComponent(normalized)) {
+    throw new Error("Home directory must not contain a '..' path component (path traversal)");
   }
   if (normalized === "/mnt" || normalized === "/mnt/") {
     throw new Error('Home directory cannot be the root of "/mnt"');

@@ -164,10 +164,11 @@ describe("the flag is set ONLY when data was withheld", () => {
  * The refusal text must not name an action.
  *
  * A caller that reaches the cap has no data, so the advice in the refusal has
- * to be something it can act on. Most actions here take no narrowing parameter
- * at all: four accept one, and of the actions that return a list the large
- * majority accept none — so advice to narrow the call is wrong for most of the
- * callers who will read it.
+ * to be something it can act on. Four actions accept `limit`, `offset` or
+ * query filters; some others accept a parameter that scopes the result, such
+ * as a pool or a device; and many accept no parameter at all. So an
+ * instruction to narrow the call is wrong for a large share of the callers
+ * who will read it, and right only where the action happens to allow it.
  *
  * Naming the four would not fix that. A list of action names inside a message
  * has nothing keeping it in step with the registry, so it goes stale the first

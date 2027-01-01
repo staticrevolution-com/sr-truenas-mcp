@@ -673,11 +673,23 @@ filesystem-touching handler. The rules:
 - Must start with `/mnt/`. TrueNAS pools live under `/mnt/<pool>/`;
   any other prefix is either a host path (`/etc/`, `/root/`,
   `/var/`) or an unsafe construction.
-- No `..` segments. Path traversal blocked at the entry point, not
-  trusted to the OS.
+- No `..` path COMPONENT. Traversal is blocked at the entry point
+  rather than trusted to the OS, but only a whole component traverses:
+  `backup..2026` is an ordinary directory name, and every consumer of
+  these paths resolves them on the TrueNAS host, where that is all it
+  can mean. The split is on `\` as well as `/` because an SMB share
+  path is read by software whose client protocol treats a backslash as
+  a separator: matching components on `/` alone would start accepting
+  `/mnt/tank/..\etc`, which the old substring rule refused. Everything
+  this rule refuses, the substring rule refused too, so it is a strict
+  subset and no path that worked before stops working.
+- Encoded forms (`%2e%2e`) are deliberately not decoded. A path
+  travels inside a JSON-RPC parameter list, and the two file-transfer
+  actions send it in a multipart body rather than a URL, so no layer
+  below this one percent-decodes it.
 - No null bytes. Defense against truncation tricks.
 
-The validator runs at 25 call sites across `filesystem.ts`,
+`validateTrueNASPath` runs at 25 call sites across `filesystem.ts`,
 `sharing.ts` (SMB / NFS share `path`, iSCSI extent file `path`),
 `replication.ts` (cloudsync / cloud_backup / rsync `path`),
 `network.ts` (user `home`) and `storage.ts`
@@ -719,8 +731,9 @@ A few high-risk methods have particularly tight schemas:
 - **`pool.create`** — pool name regex, vdev `type` enum
   (`STRIPE`/`MIRROR`/`RAIDZ1`/`RAIDZ2`/`RAIDZ3`/`DRAID*`), encryption
   algorithm enum, passphrase length.
-- **`pool.dataset.create`** — `type` enum (`FILESYSTEM`/`VOLUME`),
-  name pattern with explicit `..` rejection.
+- **`pool.dataset.create`** — `type` enum (`FILESYSTEM`/`VOLUME`); the
+  dataset name is checked by `validateDatasetName` in the handler rather
+  than by a schema pattern.
 - **`replication.create`** — `direction`, `transport`, `lifetime_unit`
   enums; name length bounded.
 - **`sharing.smb.create`** — `purpose` enum from the documented set;

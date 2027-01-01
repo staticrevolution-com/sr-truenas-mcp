@@ -512,7 +512,7 @@ Concretely:
   actions execute.
 - **Path validation** runs at the handler boundary on every
   filesystem-touching action (25 call sites): paths must start with
-  `/mnt/`, no `..` traversal, no null bytes. 21 handlers run a
+  `/mnt/`, no `..` path component, no null bytes. 21 handlers run a
   separate validator on the ZFS dataset name they take (24 call sites):
   the character set TrueNAS accepts, no `.` or `..` component, no trailing
   space, no null bytes, max length 255.

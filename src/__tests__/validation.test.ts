@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { validateTrueNASPath, validateDatasetName } from "../validation.js";
+import { validateDatasetName, validateHomeDirectory, validateTrueNASPath } from "../validation.js";
 
 describe("validateTrueNASPath", () => {
   it("accepts valid /mnt/ paths", () => {
@@ -15,6 +15,41 @@ describe("validateTrueNASPath", () => {
     expect(() => validateTrueNASPath("/mnt/tank/../etc/passwd")).toThrow("..");
     expect(() => validateTrueNASPath("/mnt/tank/data/../../etc")).toThrow("..");
     expect(() => validateTrueNASPath("../../etc/passwd")).toThrow("..");
+    expect(() => validateTrueNASPath("/mnt/..")).toThrow("..");
+    expect(() => validateTrueNASPath("/mnt/tank/..")).toThrow("..");
+  });
+
+  it("rejects a backslash-separated traversal", () => {
+    // A backslash is a legal character in a Linux filename, so it is not a
+    // separator to the middleware. An SMB share path is read by software
+    // whose client protocol does treat it as one, so the traversal check
+    // splits on it too — which KEEPS these refusals rather than adding them:
+    // the substring rule this replaced refused any string containing "..".
+    expect(() => validateTrueNASPath("/mnt/tank/..\\etc")).toThrow("..");
+    expect(() => validateTrueNASPath("/mnt/tank/sub\\..\\etc")).toThrow("..");
+  });
+
+  it("accepts `..` inside a path component", () => {
+    // Only a whole `..` component traverses. "backup..2026" is a directory
+    // name, and one a pool accepts, so refusing it blocked a real path.
+    expect(validateTrueNASPath("/mnt/tank/backup..2026")).toBe("/mnt/tank/backup..2026");
+    expect(validateTrueNASPath("/mnt/tank/a..b/c..d")).toBe("/mnt/tank/a..b/c..d");
+    expect(validateTrueNASPath("/mnt/tank/...")).toBe("/mnt/tank/...");
+  });
+
+  it("does not decode an encoded traversal, because nothing downstream does", () => {
+    // `%2e%2e` reaches the middleware as those six literal characters: a path
+    // travels inside a JSON-RPC parameter list, and the two file-transfer
+    // actions send it in a multipart body rather than in a URL, so no layer
+    // between here and the syscall percent-decodes it. Decoding here would
+    // refuse a legal, if odd, filename and protect nothing.
+    expect(validateTrueNASPath("/mnt/tank/%2e%2e/etc")).toBe("/mnt/tank/%2e%2e/etc");
+  });
+
+  it("applies the same component rule to a home directory", () => {
+    expect(() => validateHomeDirectory("/mnt/tank/../etc")).toThrow("..");
+    expect(() => validateHomeDirectory("/mnt/tank/..\\etc")).toThrow("..");
+    expect(validateHomeDirectory("/mnt/tank/home..2026")).toBe("/mnt/tank/home..2026");
   });
 
   it("rejects paths not starting with /mnt/", () => {

@@ -166,7 +166,8 @@ sr-truenas-mcp adds:
   identifiers like `id_key`, `pool_key`, `vdev_key`. Applied to every handler
   return and every MCP Resource.
 - **`src/validation.ts`** — `validateTrueNASPath` (every filesystem-touching
-  handler — must start with `/mnt/`, no `..`, no null bytes) and
+  handler — must start with `/mnt/`, no `..` path component, no null
+  bytes) and
   `validateDatasetName` (every handler taking a dataset name — the character
   set TrueNAS accepts, max 255, no `.` or `..` component, no trailing space,
   no `@`, `#` or `%`, no null bytes).
