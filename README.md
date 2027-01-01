@@ -570,7 +570,7 @@ is Linux x64; other platforms build from source.
 ### Requirements I set, and the patterns that satisfied them
 
 Two kinds of decisions shaped this codebase: the requirements I
-brought to the project as a sysadmin, and the architectural patterns
+brought to the project, and the architectural patterns
 that satisfy them. The requirements came first and are listed here with
 the pattern each one settled on, because a pattern is only worth
 reading next to the problem it was chosen for.
@@ -735,8 +735,8 @@ required for distributions of this project.
 ## About the author
 
 [Warren Kelly](https://www.linkedin.com/in/warren-kelly-18258479/) /
-[Static Revolution](https://staticrevolution.com) — senior systems
-administrator with a background in MDM, SSO, IAM, infrastructure, and
+[Static Revolution](https://staticrevolution.com) — senior cloud and
+identity engineer with a background in IAM, SSO, MDM, infrastructure, and
 automation. This project came out of needing a tool good enough to let
 agents I trust manage a NAS I rely on, and not finding one that fit.
 
