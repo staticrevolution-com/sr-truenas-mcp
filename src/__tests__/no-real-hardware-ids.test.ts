@@ -124,10 +124,38 @@ function trackedTextFiles(): string[] {
  */
 const serialShaped = (v: string): boolean => /[A-Za-z]/.test(v) && /[0-9]/.test(v);
 
+/**
+ * Read a tracked file, reporting a missing one as missing.
+ *
+ * `git ls-files` lists what is TRACKED, which is not the same as what is on
+ * disk: a tracked file deleted or renamed in the working tree is still
+ * listed. Reading it threw ENOENT out of the middle of the scan, and the
+ * failure surfaced as this gate's own message — that no value confirmed live
+ * against the box is present, by hash — which points nowhere near a missing
+ * file. The scan is a secret gate, so it must not pass over a file it could
+ * not read either; it says which file, and that this is not a finding.
+ */
+function readTracked(file: string): string {
+  try {
+    return readFileSync(file, "utf8");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "EISDIR") {
+      throw new Error(
+        `${file} is tracked by git but could not be read (${code}). This is a ` +
+          `working-tree problem, not a hardware-identifier finding: the file ` +
+          `was deleted, renamed or replaced without git being told. Restore ` +
+          `it or stage the removal, then re-run.`,
+      );
+    }
+    throw err;
+  }
+}
+
 function offenders(files: string[]): Array<{ file: string; value: string }> {
   const found: Array<{ file: string; value: string }> = [];
   for (const file of files) {
-    const body = readFileSync(file, "utf8");
+    const body = readTracked(file);
     for (const m of body.matchAll(SERIAL)) {
       if (!ALLOWED.test(m[1]) && serialShaped(m[1])) found.push({ file, value: m[1] });
     }
@@ -157,7 +185,7 @@ describe("no real hardware identifiers in a public repo", () => {
     const files = textFilesUnder(srcRoot);
     expect(files.length).toBeGreaterThan(20);
     const serials = files
-      .flatMap((f) => [...readFileSync(f, "utf8").matchAll(SERIAL)])
+      .flatMap((f) => [...readTracked(f).matchAll(SERIAL)])
       .map((m) => m[1]);
     expect(serials.length).toBeGreaterThan(0);
     expect(serials.some((s) => s.startsWith("FAKE"))).toBe(true);
@@ -167,7 +195,7 @@ describe("no real hardware identifiers in a public repo", () => {
     const sha = (v: string) => createHash("sha256").update(v).digest("hex");
     const found: string[] = [];
     for (const file of trackedTextFiles()) {
-      for (const m of readFileSync(file, "utf8").matchAll(TOKENS)) {
+      for (const m of readTracked(file).matchAll(TOKENS)) {
         if (KNOWN_REAL_SHA256.has(sha(m[0]))) found.push(file);
       }
     }

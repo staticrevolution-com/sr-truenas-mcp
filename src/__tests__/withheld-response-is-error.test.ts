@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import type { TrueNASClient } from "../client.js";
 import { buildRegistry } from "../tools/index.js";
 import { dispatch } from "../mcp-adapter.js";
-import { DEFAULT_MAX_RESPONSE_BYTES } from "../filters.js";
+import { DEFAULT_MAX_RESPONSE_BYTES, capResponseText } from "../filters.js";
 
 /**
  * A withheld response must be distinguishable from data WITHOUT reading prose.
@@ -157,5 +157,43 @@ describe("the flag is set ONLY when data was withheld", () => {
     // own `max_bytes` decision, not a server refusal.
     const { RESPONSE_CAP_EXEMPT } = await import("../filters.js");
     expect(RESPONSE_CAP_EXEMPT.has("filesystem_get")).toBe(true);
+  });
+});
+
+/**
+ * The refusal text must not name an action.
+ *
+ * A caller that reaches the cap has no data, so the advice in the refusal has
+ * to be something it can act on. Four actions accept `limit`, `offset` or
+ * query filters; some others accept a parameter that scopes the result, such
+ * as a pool or a device; and many accept no parameter at all. So an
+ * instruction to narrow the call is wrong for a large share of the callers
+ * who will read it, and right only where the action happens to allow it.
+ *
+ * Naming the four would not fix that. A list of action names inside a message
+ * has nothing keeping it in step with the registry, so it goes stale the first
+ * time an action gains or loses a parameter, and a stale instruction inside a
+ * refusal is worse than a general one. The text points the caller at the
+ * action's own parameters instead, and this asserts that it names none of
+ * them, reading the names from the registry rather than from a list written
+ * out beside the assertion.
+ */
+describe("the over-cap refusal names no action", () => {
+  it("contains no registered action name", () => {
+    const client = { call: async () => [] } as unknown as TrueNASClient;
+    const registry = buildRegistry(client);
+    // The server's own list of what it registered, rather than a list written
+    // out here, which would be one more thing to keep in step with it.
+    const actions = registry.registeredActionNames();
+
+    // The population check: a zero-length action list would make the
+    // assertion below pass over nothing at all.
+    expect(actions.length).toBeGreaterThan(250);
+
+    const refusal = capResponseText("x".repeat(4096), 512).text;
+    expect(refusal).toContain("Ask a narrower question");
+
+    const named = actions.filter((a) => refusal.includes(a));
+    expect(named).toEqual([]);
   });
 });

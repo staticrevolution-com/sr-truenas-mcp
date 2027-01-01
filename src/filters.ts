@@ -174,16 +174,18 @@ const REDACTED = "[REDACTED]";
  *
  * **Every pattern here is a known credential FORMAT. There is deliberately no
  * entropy or length heuristic, and that is a measured decision, not caution.**
- * Against a corpus of 6.5 MB of real responses from 83 tier-3 read actions on a
- * live TrueNAS 27.0 system, these patterns produced **zero** matches, while the
- * generic candidates that were tried alongside them produced:
+ * Against the real responses of 83 tier-3 read actions on a live TrueNAS 27.0
+ * system, these patterns produced **zero** matches, while the generic
+ * candidates that were tried alongside them produced:
  *
  *   - `[0-9a-f]{32,}`      → 51 hits (container image digests, internal ids)
  *   - `[A-Za-z0-9+/]{40,}` → 500 hits
  *   - `[A-Za-z0-9]{24,}`   → 159 hits (app ids, dataset path components)
  *
- * A filter that redacts a container image digest 51 times in one listing is a
- * filter somebody turns off, and then the field-name layer goes with it. The
+ * Those 51 are hits across those reads, not within one of them; the
+ * per-response distribution was not recorded. A filter that redacts container
+ * image digests at that rate is a filter somebody turns off, and then the
+ * field-name layer goes with it. The
  * floor to protect here is "never mangles a normal read", because a scrubber
  * that cries wolf costs more than the gap it closes.
  *
@@ -367,12 +369,17 @@ export function filterSensitiveFields(data: unknown): unknown {
  * Default ceiling on a single response, in bytes.
  *
  * **Measured against real reads before being chosen.** On one production
- * system, of 83 tier-3 read responses: `dataset_list` was **3.6 MiB**,
- * `app_available` 1.4 MiB, `snapshot_list` 983 KiB, and the fourth largest was
- * 76 KiB. So a 100 KiB cap — the obvious number — would have intercepted three
- * routine, correct reads, and `dataset_list` is about as routine as this server
- * gets. 256 KiB sits above the long tail and still refuses the three that
- * would otherwise put megabytes into a context window.
+ * system, of 83 tier-3 read responses, three stood out — `dataset_list`,
+ * `app_available` and `snapshot_list`, all between roughly 1 MiB and 3.5 MiB —
+ * and the fourth largest was 76 KiB.
+ *
+ * Those three are routine, correct reads, and `dataset_list` is about as
+ * routine as this server gets, so the cap has to sit above the long tail
+ * rather than below them. Any cap between 76 KiB and roughly 1 MiB refuses
+ * exactly those three and passes the other 80, so the measurement does not by
+ * itself pick a figure in that range; 256 KiB is chosen for room above the
+ * 76 KiB fourth-largest, so ordinary growth does not start refusing reads that
+ * are fine today.
  *
  * Override with `TRUENAS_MAX_RESPONSE_BYTES`; `0` disables the cap.
  */
@@ -447,9 +454,13 @@ export function capResponseText(
     "though it were. It was NOT truncated: a cut-off JSON response either fails to parse",
     "or, worse, parses as something smaller that looks complete.",
     "",
-    "Ask a narrower question. Most listing actions take a limit, an offset, or a filter",
-    "parameter (call this action with detail: true to see them); a query scoped to one",
-    "pool, dataset or name is both smaller and easier to act on.",
+    // Names no action on purpose, and a test asserts that it names none.
+    // A list of action names here has nothing keeping it in step with the
+    // registry. Most actions accept no narrowing parameter, so the text sends
+    // the reader to the action's own parameters rather than promising one.
+    "Ask a narrower question where the action allows one (call it with detail: true to",
+    "see its parameters). Many list actions take none; for those the choice is a",
+    "different action or a higher cap, not a narrower call.",
     "",
     `The first ${FRAGMENT_BYTES} bytes are below ONLY to show the shape of what was refused.`,
     "⚠ It is a fragment, not valid JSON, and must not be parsed or acted on.",

@@ -396,6 +396,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
         ),
     },
     async ({ id, fields, include_children }) => {
+      validateDatasetName(id);
       // Deliberately NO fallback to the ZFS namespace on ENOENT.
       //
       // Internal datasets (the apps/Docker root and its children) are omitted
@@ -448,9 +449,9 @@ export function register(server: McpServer, client: TrueNASClient): void {
         // reachable through this action; it would only move the refusal
         // downstream and lose the one thing a caller can act on — the name of
         // the action that does answer the question. Say that here instead.
-        // `validateDatasetName` is deliberately left exactly as it is: its
-        // charset matches what this middleware method accepts, and it is the
-        // shared control for 8 ZFS-side call sites.
+        // `validateDatasetName` is deliberately left as it is: its rule is
+        // the middleware's own, and it is the shared control for every handler
+        // that takes a dataset name.
         if (path.includes("@")) {
           throw new Error(
             `"${path}" is a snapshot, and ZFS resource queries do not address snapshots — ` +
@@ -573,6 +574,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
       sync: z.enum(["STANDARD", "ALWAYS", "DISABLED"]).optional().describe("Sync writes"),
     },
     async ({ id, ...props }) => {
+      validateDatasetName(id);
       const body: Record<string, unknown> = {};
       for (const [key, value] of Object.entries(props)) {
         if (value !== undefined) body[key] = value;
@@ -782,6 +784,10 @@ export function register(server: McpServer, client: TrueNASClient): void {
       // (/mnt/<dataset>), validate, send only setperm-accepted fields, and wait
       // for the job so a failure isn't reported as success. Ownership by name
       // and ACLs are not setperm inputs — use uid/gid and filesystem_set_acl.
+      // A dataset name and a /mnt/ path are both accepted here, so each is
+      // checked by its own validator: validateTrueNASPath does not check the
+      // ZFS charset, and `/mnt/` + "tank/ds@snap" satisfies it unchanged.
+      if (!id.startsWith("/mnt/")) validateDatasetName(id);
       const path = id.startsWith("/mnt/") ? id : `/mnt/${id}`;
       const validPath = validateTrueNASPath(path);
       const body: Record<string, unknown> = { path: validPath };
@@ -804,6 +810,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
         .describe("Type of quota to retrieve"),
     },
     async ({ id, quota_type }) => {
+      validateDatasetName(id);
       const result = await client.call("pool.dataset.get_quota", [id, quota_type]);
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     },
@@ -825,6 +832,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
         .describe("Array of quota entries to set"),
     },
     async ({ id, quotas }) => {
+      validateDatasetName(id);
       const result = await client.call("pool.dataset.set_quota", [id, quotas]);
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     },
@@ -835,6 +843,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
     "Promote a cloned dataset to no longer depend on its origin snapshot",
     { id: z.string().describe("Dataset name/path of the clone") },
     async ({ id }) => {
+      validateDatasetName(id);
       const result = await client.call("pool.dataset.promote", [id]);
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     },
@@ -845,6 +854,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
     "Get encryption summary for a dataset and its children",
     { id: z.string().describe("Dataset name/path") },
     async ({ id }) => {
+      validateDatasetName(id);
       const result = await awaitJobResult(client, await client.call("pool.dataset.encryption_summary", [id]));
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     },
@@ -855,6 +865,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
     "Lock an encrypted dataset",
     { id: z.string().describe("Dataset name/path") },
     async ({ id }) => {
+      validateDatasetName(id);
       const result = await awaitJobResult(client, await client.call("pool.dataset.lock", [id]));
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     },
@@ -873,7 +884,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
           datasets: z
             .array(
               z.object({
-                name: z.string(),
+                name: z.string().describe("Dataset name to unlock"),
                 key: z.string().optional(),
                 passphrase: z.string().optional(),
               }),
@@ -885,6 +896,13 @@ export function register(server: McpServer, client: TrueNASClient): void {
         .describe("Unlock options"),
     },
     async ({ id, unlock_options }) => {
+      validateDatasetName(id);
+      // Each entry of `datasets` names a dataset too: the middleware documents
+      // it as "The dataset name to unlock"
+      // (api/pool_dataset.py, PoolDatasetEncryptionSummaryOptionsDataset).
+      for (const entry of unlock_options?.datasets ?? []) {
+        validateDatasetName(entry.name);
+      }
       const result = await awaitJobResult(client, await client.call("pool.dataset.unlock", [id, unlock_options ?? {}]));
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     },
@@ -967,6 +985,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
       vmware_sync: z.boolean().optional().describe("VMware quiesced snapshot"),
     },
     async ({ dataset, name, recursive, suspend_vms, vmware_sync }) => {
+      validateDatasetName(dataset);
       const body: Record<string, unknown> = { dataset, name };
       if (recursive !== undefined) body.recursive = recursive;
       if (suspend_vms !== undefined) body.suspend_vms = suspend_vms;
@@ -1005,6 +1024,10 @@ export function register(server: McpServer, client: TrueNASClient): void {
       dataset_dst: z.string().describe("Destination dataset path (e.g. 'tank/data-clone')"),
     },
     async ({ id, dataset_dst }) => {
+      // `id` is a SNAPSHOT id — "tank/ds@snap" — so validateDatasetName would
+      // refuse every real value. Verified against live ids. Only the
+      // destination is a dataset name.
+      validateDatasetName(dataset_dst);
       const result = await client.call("pool.snapshot.clone", [{ snapshot: id, dataset_dst }]);
       return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }] };
     },
@@ -1120,6 +1143,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
       exclude: z.array(z.string()).optional().describe("Datasets to exclude"),
     },
     async (params) => {
+      validateDatasetName(params.dataset);
       const body: Record<string, unknown> = { dataset: params.dataset };
       const optionalFields = [
         "recursive", "lifetime_value", "lifetime_unit", "naming_schema",
@@ -1166,6 +1190,8 @@ export function register(server: McpServer, client: TrueNASClient): void {
       allow_empty: z.boolean().optional().describe("Create a snapshot even when nothing changed"),
     },
     async (params) => {
+      // `dataset` is optional on an update, so it is checked only when sent.
+      if (params.dataset !== undefined) validateDatasetName(params.dataset);
       // Send ONLY what the caller supplied.
       //
       // `pool.snapshottask.update` is a genuine partial update — every field

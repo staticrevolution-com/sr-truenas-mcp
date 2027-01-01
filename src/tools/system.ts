@@ -168,9 +168,13 @@ export function register(server: McpServer, client: TrueNASClient): void {
   );
 
   // Allowlist of fields system.general.update accepts (per TrueNAS v27.0.0
-  // docs: api_methods_system.general.update.html). Any other field is
-  // rejected before reaching the API — the registry's `.passthrough()` mode
-  // defeats Zod `.strict()`, so unknown-key rejection lives at handler level.
+  // docs: api_methods_system.general.update.html). The registry refuses an
+  // unknown parameter on a state-changing action before the confirmation
+  // gate, and parses with Zod's default `.strip()`; this list is the second
+  // layer, so only documented fields are ever sent.
+  //
+  // Keep this list in step with the schema above: an entry here that the
+  // schema strips is never sent, and the mismatch is silent.
   const SYSTEM_GENERAL_UPDATE_FIELDS = [
     "ds_auth",
     "kbdmap",

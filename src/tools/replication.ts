@@ -111,6 +111,12 @@ export function register(server: McpServer, client: TrueNASClient): void {
       enabled: z.boolean().optional().describe("Enable this task"),
     },
     async ({ id, ...rest }) => {
+      // Both dataset fields are optional on an update, so each is checked
+      // only when sent. replication_create checks the same two unconditionally.
+      if (rest.source_datasets !== undefined) {
+        for (const ds of rest.source_datasets) validateDatasetName(ds);
+      }
+      if (rest.target_dataset !== undefined) validateDatasetName(rest.target_dataset);
       const result = await client.call("replication.update", [id, clean(rest)]);
       return jsonContent(result);
     },
@@ -355,7 +361,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
     "Create a new cloud backup task",
     {
       description: z.string().describe("Backup task description"),
-      path: z.string().describe("Dataset or path to back up"),
+      path: z.string().describe("Filesystem path to back up, e.g. /mnt/tank/data"),
       credentials: z.number().describe("Cloud credential ID"),
       attributes: z.record(z.string(), z.unknown()).optional().describe("Provider-specific attributes"),
       schedule: z.object(scheduleSchema).optional().describe("Cron schedule"),
@@ -376,7 +382,7 @@ export function register(server: McpServer, client: TrueNASClient): void {
     {
       id: z.number().describe("Cloud backup task ID"),
       description: z.string().optional().describe("Backup task description"),
-      path: z.string().optional().describe("Dataset or path to back up"),
+      path: z.string().optional().describe("Filesystem path to back up, e.g. /mnt/tank/data"),
       credentials: z.number().optional().describe("Cloud credential ID"),
       attributes: z.record(z.string(), z.unknown()).optional().describe("Provider-specific attributes"),
       schedule: z.object(scheduleSchema).optional().describe("Cron schedule"),
