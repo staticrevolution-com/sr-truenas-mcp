@@ -512,9 +512,10 @@ Concretely:
   actions execute.
 - **Path validation** runs at the handler boundary on every
   filesystem-touching action (25 call sites): paths must start with
-  `/mnt/`, no `..` traversal, no null bytes. Seven handlers run a
-  separate validator on the ZFS dataset name they take (8 call sites):
-  a restricted character set, no `..`, no null bytes, max length 255.
+  `/mnt/`, no `..` traversal, no null bytes. 21 handlers run a
+  separate validator on the ZFS dataset name they take (24 call sites):
+  the character set TrueNAS accepts, no `.` or `..` component, no trailing
+  space, no null bytes, max length 255.
 - **Schema validation** wraps every handler. Zod schemas reject
   malformed parameters before any TrueNAS call is made. High-risk
   methods (`pool.create`, `system.general.update`, `replication.create`,
@@ -548,7 +549,7 @@ ours are derived from this source tree by the test suite.
 | **ZFS dataset ops** | Create, delete, update, snapshot CRUD, rollback | The same | Datasets, snapshots, and much else |
 | **Safety model** | 4-tier classification, two-call confirm, fail-closed registration | Per-handler `confirm` check | Plan/confirm, elicitation required by default |
 | **Secret redaction** | Centralized, no way to switch off | Centralized, with an opt-out | Per-tool lists of named fields |
-| **Tests / CI** | Vitest, **53 test files** / on every push and pull request | 1 test file / on a release tag | Yes / yes |
+| **Tests / CI** | Vitest, **54 test files** / on every push and pull request | 1 test file / on a release tag | Yes / yes |
 | **License** | PolyForm-NC 1.0.0 | MIT | AGPL-3.0 |
 | **Status** | v2.1.0 | v1.0.3, active | v0.3.0, early access |
 
@@ -693,7 +694,7 @@ gate fails if the documented action, tier and filter counts drift from
 the code.
 
 You can inspect the code behind this directly: the test suite is in
-`src/__tests__/` (**53 test files**), the safety classification is a
+`src/__tests__/` (**54 test files**), the safety classification is a
 pure data file at `src/safety.ts`, the response filter is a pure
 function at `src/filters.ts`, and the CI gates are in
 `.github/workflows/`.

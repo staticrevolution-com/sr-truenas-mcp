@@ -686,12 +686,22 @@ The validator runs at 25 call sites across `filesystem.ts`,
 `validateDatasetName(name)` is the lighter validator for ZFS dataset
 names (e.g., `tank/data`):
 
-- Charset `[a-zA-Z0-9._:/-]`
+- The character set TrueNAS accepts: letters, digits, `_`, `-`, `.`, `:`
+  and space
 - Max length 255
-- No `..`
+- No component that is exactly `.` or `..`, which is not the same as
+  refusing those characters anywhere — `tank/backup..2026` is a valid name
+- No empty component, and no leading or trailing `/`
+- No trailing space; an interior space is accepted
+- No `@`, `#` or `%` — the first two delimit a snapshot and a bookmark, and
+  ZFS reserves the third for internal clones
 - No null bytes
 
-It runs at 8 call sites, in seven handlers: `dataset_zfs_query`,
+The rule is taken from `truenas_pylibzfs.name_is_valid(type=ZFS_TYPE_FILESYSTEM)`
+and OpenZFS `entity_namecheck()`, so that a name the pool itself accepts is
+not refused before the call.
+
+It runs at 24 call sites, in 21 handlers, among them `dataset_zfs_query`,
 `dataset_create`, `dataset_delete`, `snapshot_list` and
 `snapshot_rollback` in `storage.ts`, and `replication_create`
 (`source_datasets[]` and `target_dataset`) and `replication_restore`

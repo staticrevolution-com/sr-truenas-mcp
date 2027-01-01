@@ -35,22 +35,56 @@ export function validateTrueNASPath(path: string): string {
 }
 
 /**
- * Validate a TrueNAS dataset name (e.g. "tank/data", "pool/datasets/mydata").
+ * Validate a TrueNAS dataset name, e.g. "tank/data".
  *
- * Dataset names are NOT filesystem paths — they must not start with `/mnt/`.
- * They are passed to ZFS-side methods (`pool.dataset.create`, `replication.create`,
- * `pool.snapshot.*`) where path-traversal would target other datasets, not the
- * host filesystem. Charset matches the documented ZFS dataset name grammar.
+ * A dataset name is not a filesystem path: it has no `/mnt/` prefix, and it is
+ * passed to ZFS-side methods where a `..` component would address another
+ * dataset rather than the host filesystem. Use `validateTrueNASPath` for a
+ * path.
  *
- * Rules:
- *   - Required, non-empty string
- *   - Max length 255 (ZFS limit)
- *   - No null bytes
- *   - No `..` substring (traversal)
- *   - Allowed chars: a-z, A-Z, 0-9, `_`, `-`, `:`, `.`, `/`
+ * The rule is TrueNAS's, not this server's. TrueNAS validates a dataset name
+ * with `truenas_pylibzfs.name_is_valid(type=ZFS_TYPE_FILESYSTEM)`
+ * (`plugins/zfs_/validation_utils.py`), which is libzfs's `zfs_name_valid()`
+ * and one further condition, from `src/truenas_pylibzfs.c`:
  *
- * Returns the (unmodified) name or throws.
+ *     valid = zfs_name_valid(name, (zfs_type_t)ztype);
+ *     if (valid && (name[strlen(name) - 1] != ' ')) {
+ *
+ * Together with `entity_namecheck()` and `valid_char()` in OpenZFS
+ * `module/zcommon/zfs_namecheck.c`, that gives:
+ *
+ *   - at most 255 characters (`ZFS_MAX_DATASET_NAME_LEN` is 256 and the
+ *     check refuses a length of that or more);
+ *   - each component drawn from letters, digits, `_`, `-`, `.`, `:` and
+ *     SPACE, so "tank/My Media" is a valid name;
+ *   - no component that is exactly "." or "..", which is a different rule
+ *     from refusing those two characters anywhere: "tank/backup..2026" is
+ *     valid;
+ *   - no empty component, and no leading or trailing "/";
+ *   - no trailing space. An interior space is accepted and nothing in the
+ *     middleware examines a leading one, so " tank/ds" is accepted too.
+ *
+ * `@` and `#` are refused because they delimit a snapshot and a bookmark:
+ * `zfs_validate_name()` refuses each for a filesystem. `%` is refused because
+ * the same function refuses it whenever `modifying` is set; ZFS reserves it
+ * for internal clones.
+ *
+ * Matching the middleware matters in both directions. A name this server
+ * refuses cannot be reached at all, however valid it is on the pool; a name it
+ * accepts and ZFS rejects merely fails one call, with a clear error. So the
+ * rule is taken from the source above rather than from the names a given
+ * system happens to hold, which can only ever show that something is valid.
+ *
+ * Returns the name unchanged, or throws.
  */
+const DATASET_COMPONENT = /^[A-Za-z0-9_\-.: ]+$/;
+
+const DELIMITER_REASON = {
+  "@": "the snapshot delimiter",
+  "#": "the bookmark delimiter",
+  "%": "reserved by ZFS",
+} as const;
+
 export function validateDatasetName(name: string): string {
   if (!name || typeof name !== "string") {
     throw new Error("Dataset name is required and must be a string");
@@ -58,16 +92,46 @@ export function validateDatasetName(name: string): string {
   if (name.includes("\0")) {
     throw new Error("Dataset name must not contain null bytes");
   }
+  // ZFS_MAX_DATASET_NAME_LEN is 256 and entity_namecheck refuses a name whose
+  // strlen is >= that, so 255 is the longest accepted.
   if (name.length > 255) {
     throw new Error("Dataset name must not exceed 255 characters");
   }
-  if (name.includes("..")) {
-    throw new Error("Dataset name must not contain '..' (path traversal)");
+  for (const delimiter of ["@", "#", "%"] as const) {
+    if (name.includes(delimiter)) {
+      throw new Error(
+        `Dataset name must not contain '${delimiter}' (${DELIMITER_REASON[delimiter]})`,
+      );
+    }
   }
-  if (!/^[a-zA-Z0-9._:/-]+$/.test(name)) {
-    throw new Error(
-      "Dataset name may only contain alphanumerics and the characters _, -, :, ., /",
-    );
+  if (name.startsWith("/")) {
+    throw new Error("Dataset name must not start with '/' — it is not a path");
+  }
+  if (name.endsWith("/")) {
+    throw new Error("Dataset name must not end with '/'");
+  }
+  // Checked LAST character only, which is what the middleware checks. An
+  // interior space is valid and a leading one is accepted; see the note above.
+  if (name.endsWith(" ")) {
+    throw new Error("Dataset name must not end with a space");
+  }
+  for (const component of name.split("/")) {
+    if (component === "") {
+      throw new Error("Dataset name must not contain an empty component");
+    }
+    if (component === "." || component === "..") {
+      throw new Error(
+        component === ".."
+          ? "Dataset name must not contain '..' as a component (path traversal)"
+          : "Dataset name must not contain '.' as a component",
+      );
+    }
+    if (!DATASET_COMPONENT.test(component)) {
+      throw new Error(
+        "Dataset name may only contain alphanumerics, spaces and the " +
+          "characters _, -, :, ., /",
+      );
+    }
   }
   return name;
 }

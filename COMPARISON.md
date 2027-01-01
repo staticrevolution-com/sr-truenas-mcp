@@ -50,8 +50,8 @@ and the date on each figure says which is which.
 | **iSCSI / certificates / users / groups / cron** | Yes | Yes | iSCSI, certificates, users, groups and scheduled tasks |
 | **Destructive-action safety** | 4-tier classification, two-phase confirm, fail-closed registration | Per-handler `if (!confirm)` checks | Two-phase plan/confirm: a mutating tool requires form elicitation by default and is refused without it; the in-chat plan-and-token fallback is opt-in (`requireElicitation: false`) |
 | **Response filtering for secrets** | Centralized 3-layer filter (58 exact + 10 suffix + 15-entry allowlist), no way to switch off | Centralized at the output boundary ([`src/redact.ts`](https://github.com/spranab/truenas-mcp/blob/master/src/redact.ts)): field names, contextual names, and PEM private keys in any string. `TRUENAS_MCP_SHOW_SECRETS=1` switches it off | Per-tool lists of named fields, with individual reads bounded |
-| **Path & dataset-name validation** | Centralized validators: path on every filesystem-touching handler, dataset name on seven handlers that take one | None | Input schemas, plus path and reserved-dataset-name helpers |
-| **Tests** | Vitest, **53 test files** | 1 test file (`test/redaction.test.mjs`, `node --test`) | Yes |
+| **Path & dataset-name validation** | Centralized validators: path on every filesystem-touching handler, dataset name on every handler that takes one | None | Input schemas, plus path and reserved-dataset-name helpers |
+| **Tests** | Vitest, **54 test files** | 1 test file (`test/redaction.test.mjs`, `node --test`) | Yes |
 | **CI** | Yes (build + test + audit, on every push and pull request) | Release and registry workflows, on a tag | Yes |
 | **License** | PolyForm Noncommercial 1.0.0 (source-available, free for non-commercial use) | MIT | AGPL-3.0 |
 | **Status** | Released — v2.1.0 | v1.0.3, active | v0.3.0, "early access — do not connect it to production systems" |
@@ -167,8 +167,9 @@ sr-truenas-mcp adds:
   return and every MCP Resource.
 - **`src/validation.ts`** — `validateTrueNASPath` (every filesystem-touching
   handler — must start with `/mnt/`, no `..`, no null bytes) and
-  `validateDatasetName` (seven ZFS-side handlers — charset
-  `[a-zA-Z0-9._:/-]`, max 255 chars, no `..`, no null bytes).
+  `validateDatasetName` (every handler taking a dataset name — the character
+  set TrueNAS accepts, max 255, no `.` or `..` component, no trailing space,
+  no `@`, `#` or `%`, no null bytes).
 - **Runtime Zod validation** wrapping every handler.
 
 The audit tool (`npm run audit:counts`) prints the current numbers.
@@ -180,7 +181,7 @@ At the April 2026 fork, spranab's repo had no test files, no `test` script in
 one: `test/redaction.test.mjs`, run by `node --test`, covering the redaction
 module.
 
-sr-truenas-mcp ships a Vitest suite across **53 test files**. CI runs the full
+sr-truenas-mcp ships a Vitest suite across **54 test files**. CI runs the full
 suite plus `tsc --noEmit` and `npm audit` on every push and pull request.
 
 #### Maintenance state
@@ -312,7 +313,7 @@ Both projects take safety seriously, just differently:
 | Preview before destructive action | `dry_run: true` returns structured preview from the same call | Two-phase: first call returns warning text; second call with `confirm: true` (+ `reason` for tier 1) executes |
 | Action classification | None centralized; each tool decides whether to support dry-run | 4-tier map in `src/safety.ts`; tier 0 actions never registered, tier 1 require `reason`, tier 2 require `confirm`, tier 3 open |
 | Secret redaction | Per-handler hand-crafted masking (e.g. `query_directory_services` masks passwords/keytabs, `query_vms` excludes "display passwords") | Centralized `filterSensitiveFields` applied to every return — handlers cannot forget |
-| Path validation | No central helper visible at the file structure level **VERIFY** | `validateTrueNASPath` enforced on every filesystem-touching handler; `validateDatasetName` run by seven handlers that take a dataset name |
+| Path validation | No central helper visible at the file structure level **VERIFY** | `validateTrueNASPath` enforced on every filesystem-touching handler; `validateDatasetName` run by every handler that takes a dataset name |
 | Failure mode for new handlers | New tool with no masking ships with no masking; no enforcement | New action with no tier ships unable to register; CI runs `npm run audit:counts` to keep numbers honest |
 
 Neither approach is strictly better. Dry-run is simpler and gives the LLM

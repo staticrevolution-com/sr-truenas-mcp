@@ -76,11 +76,80 @@ describe("validateDatasetName", () => {
   });
 
   it("rejects disallowed characters", () => {
-    expect(() => validateDatasetName("tank/data with spaces")).toThrow("alphanumerics");
+    // A space is NOT one of these: ZFS accepts it inside a component, and a
+    // name containing one is asserted to be accepted below, against the
+    // middleware's own test cases.
     expect(() => validateDatasetName("tank/data;rm -rf")).toThrow("alphanumerics");
     expect(() => validateDatasetName("tank/data*")).toThrow("alphanumerics");
     expect(() => validateDatasetName("tank/data?foo")).toThrow("alphanumerics");
     expect(() => validateDatasetName("tank/$INJECTED")).toThrow("alphanumerics");
     expect(() => validateDatasetName("tank/data\nfoo")).toThrow("alphanumerics");
+  });
+  /**
+   * The rules below come from the source, not from the names that happen to
+   * exist on any one system: `valid_char()` in OpenZFS
+   * `module/zcommon/zfs_namecheck.c`, and TrueNAS's
+   * `truenas_pylibzfs.name_is_valid(type=ZFS_TYPE_FILESYSTEM)`, which is
+   * `zfs_name_valid()` plus `name[strlen(name) - 1] != ' '`. Read 2026-12-31.
+   *
+   * The first two cases are copied from that project's own test suite
+   * (`tests/test_name_is_valid.py`), where they are asserted as the expected
+   * results — so these two are not our reading of the rule, they are the
+   * rule's own fixtures.
+   */
+  it("accepts an interior space, as the middleware does", () => {
+    expect(validateDatasetName("pool/dataset with spaces")).toBe(
+      "pool/dataset with spaces",
+    );
+    expect(validateDatasetName("tank/My Media")).toBe("tank/My Media");
+  });
+
+  it("rejects a TRAILING space, as the middleware does", () => {
+    expect(() => validateDatasetName("pool/dataset ")).toThrow("space");
+    expect(() => validateDatasetName("tank ")).toThrow("space");
+  });
+
+  it("accepts a leading space, because nothing in the middleware checks one", () => {
+    // Stated rather than assumed: the extra condition reads the LAST
+    // character only. Pinned so that narrowing it later is a deliberate act.
+    expect(validateDatasetName(" pool/dataset")).toBe(" pool/dataset");
+  });
+
+  it("rejects '..' only as a whole component, not as two characters", () => {
+    // ZFS refuses a component that IS "..", not a name that contains it.
+    // entity_namecheck compares the component's length and contents; it does
+    // not search the string. So a dataset legitimately called
+    // "tank/backup..2026" was refused here, and could not be read at all.
+    expect(validateDatasetName("tank/backup..2026")).toBe("tank/backup..2026");
+    expect(() => validateDatasetName("tank/../etc")).toThrow("component");
+    expect(() => validateDatasetName("tank/..")).toThrow("component");
+  });
+
+  it("rejects '.' as a whole component", () => {
+    expect(() => validateDatasetName("tank/.")).toThrow("component");
+    expect(() => validateDatasetName("./tank")).toThrow("component");
+    // But a leading dot in a longer component is ordinary — the pool's own
+    // internal datasets are named this way.
+    expect(validateDatasetName("data-pool/.ix-virt/images")).toBe(
+      "data-pool/.ix-virt/images",
+    );
+  });
+
+  it("rejects the delimiters and the reserved character", () => {
+    expect(() => validateDatasetName("pool/ds@snap")).toThrow("snapshot");
+    expect(() => validateDatasetName("pool/ds#mark")).toThrow("bookmark");
+    expect(() => validateDatasetName("pool/ds%clone")).toThrow("reserved");
+  });
+
+  it("rejects a slash-shaped name that is not a dataset name", () => {
+    expect(() => validateDatasetName("/tank/ds")).toThrow("not a path");
+    expect(() => validateDatasetName("tank/ds/")).toThrow("end with '/'");
+    expect(() => validateDatasetName("tank//ds")).toThrow("empty component");
+  });
+
+  it("rejects non-ASCII, as the middleware does", () => {
+    // Also from their suite, both cases.
+    expect(() => validateDatasetName("pool/donn\u00e9es")).toThrow("alphanumerics");
+    expect(() => validateDatasetName("pool/\u6570\u636e\u96c6")).toThrow("alphanumerics");
   });
 });
